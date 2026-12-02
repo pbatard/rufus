@@ -159,6 +159,54 @@ thumbprint_list_t *sb_active_certs = NULL, *sb_revoked_certs = NULL;
 // TODO: Remember to update copyright year in stdlg's AboutCallback() WM_INITDIALOG,
 // localization_data.sh and the .rc when the year changes!
 
+/*
+ * The "Device" dropdown always ends with a pseudo-entry that switches Rufus to creating
+ * an ISO file, instead of writing to a physical drive.
+ */
+static BOOL IsIsoOutputSelected(void)
+{
+	int index = ComboBox_GetCurSel(hDeviceList);
+
+	return (index >= 0) && ((DWORD)ComboBox_GetItemData(hDeviceList, index) == DRIVE_INDEX_ISO);
+}
+
+// Return the rufus_drive[] index of the selected drive, or -1 if no actual drive is selected
+static int GetSelectedDriveIndex(void)
+{
+	int index = ComboBox_GetCurSel(hDeviceList);
+
+	if ((index < 0) || ((DWORD)ComboBox_GetItemData(hDeviceList, index) < DRIVE_INDEX_MIN))
+		return -1;
+	return index;
+}
+
+// Return the number of actual drives in the device dropdown (ie. excluding the ISO output entry)
+static int GetDeviceCount(void)
+{
+	int i, count = 0;
+
+	for (i = 0; i < ComboBox_GetCount(hDeviceList); i++)
+		if ((DWORD)ComboBox_GetItemData(hDeviceList, i) >= DRIVE_INDEX_MIN)
+			count++;
+	return count;
+}
+
+// Select the "create an ISO file" entry in the device dropdown
+static BOOL SelectIsoOutputEntry(void)
+{
+	int i;
+
+	for (i = 0; i < ComboBox_GetCount(hDeviceList); i++) {
+		if ((DWORD)ComboBox_GetItemData(hDeviceList, i) == DRIVE_INDEX_ISO) {
+			IGNORE_RETVAL(ComboBox_SetCurSel(hDeviceList, i));
+			SendMessage(hMainDialog, WM_COMMAND, (CBN_SELCHANGE << 16) | IDC_DEVICE, 0);
+			return TRUE;
+		}
+	}
+	uprintf("Could not select the ISO output entry");
+	return FALSE;
+}
+
 // Fill in the cluster size names
 static void SetClusterSizeLabels(void)
 {
@@ -179,7 +227,7 @@ static void SetAllowedFileSystems(void)
 
 	memset(allowed_filesystem, 0, sizeof(allowed_filesystem));
 	// Nothing is allowed if we don't have a drive
-	if (ComboBox_GetCurSel(hDeviceList) < 0)
+	if (GetSelectedDriveIndex() < 0)
 		return;
 	switch (selection_default) {
 	case BT_NON_BOOTABLE:
@@ -276,7 +324,7 @@ static void SetPartitionSchemeAndTargetSystem(BOOL only_target)
 	is_windows_to_go_selected = (boot_type == BT_IMAGE) && (image_path != NULL) && HAS_WINTOGO(img_report) &&
 		(ComboBox_GetCurItemData(hImageOption) == IMOP_WIN_TO_GO);
 	// If no device is selected, don't populate anything
-	if (ComboBox_GetCurSel(hDeviceList) < 0)
+	if (GetSelectedDriveIndex() < 0)
 		return;
 	switch (boot_type) {
 	case BT_NON_BOOTABLE:
@@ -824,8 +872,8 @@ static void EnableBootOptions(BOOL enable, BOOL remove_checkboxes)
 {
 	BOOL actual_enable_bb, actual_enable = enable;
 
-	// If no device is selected, don't enable anything and also don't remove the checkboxes
-	if (ComboBox_GetCurSel(hDeviceList) < 0) {
+	// If no device or ISO output entry is selected, don't enable anything and also don't remove the checkboxes
+	if ((GetSelectedDriveIndex() < 0) && (!IsIsoOutputSelected())) {
 		actual_enable = FALSE;
 		remove_checkboxes = FALSE;
 	}
@@ -883,24 +931,39 @@ void EnableControls(BOOL enable, BOOL remove_checkboxes)
 	// Toggle CLOSE/CANCEL
 	SetDlgItemTextU(hMainDialog, IDCANCEL, enable ? uppercase_close : uppercase_cancel);
 
-	// Only enable the following controls if a device is active
-	enable = (ComboBox_GetCurSel(hDeviceList) < 0) ? FALSE : enable;
+	// Only enable the following controls if a device (or the ISO output entry) is active
+	enable = ((GetSelectedDriveIndex() < 0) && (!IsIsoOutputSelected())) ? FALSE : enable;
 	EnableWindow(hImageOption, enable);
-	EnableWindow(hSaveToolbar, enable);
+	EnableWindow(hSaveToolbar, enable && (GetSelectedDriveIndex() >= 0));
 
 	// Enable or disable the Start button and the other boot options
 	enable = ((boot_type == BT_IMAGE) && (image_path == NULL)) ? FALSE : enable;
+	// Creating an ISO file requires an ISO image to work from
+	if (IsIsoOutputSelected() && (!img_report.is_iso))
+		enable = FALSE;
 	EnableWindow(hStart, enable);
 	EnableBootOptions(enable, remove_checkboxes);
 
 	// Finally, only enable the half-size dropdowns if we aren't dealing with a pure DD image
 	enable = ((boot_type == BT_IMAGE) && (image_path != NULL) &&
 		(!(img_report.is_iso || img_report.is_windows_img))) ? FALSE : enable;
+	// The drive specific options do not apply when we create an ISO file
+	if (IsIsoOutputSelected())
+		enable = FALSE;
 	EnableWindow(hPartitionScheme, enable);
 	EnableWindow(hTargetSystem, enable);
 	EnableWindow(GetDlgItem(hMainDialog, IDS_CSM_HELP_TXT), enable);
 	EnableWindow(hFileSystem, enable);
 	EnableWindow(hClusterSize, enable);
+	if (IsIsoOutputSelected()) {
+		EnableWindow(hLabel, FALSE);
+		EnableQuickFormat(FALSE, FALSE);
+		EnableExtendedLabel(FALSE, FALSE);
+		EnableWindow(GetDlgItem(hMainDialog, IDC_BAD_BLOCKS), FALSE);
+		EnableWindow(hNBPasses, FALSE);
+		EnableWindow(GetDlgItem(hMainDialog, IDC_OLD_BIOS_FIXES), FALSE);
+		EnableWindow(GetDlgItem(hMainDialog, IDC_UEFI_MEDIA_VALIDATION), FALSE);
+	}
 }
 
 // Populate the UI main dropdown properties.
@@ -908,14 +971,21 @@ void EnableControls(BOOL enable, BOOL remove_checkboxes)
 static BOOL PopulateProperties(void)
 {
 	char* device_tooltip;
-	int device_index = ComboBox_GetCurSel(hDeviceList);
+	int device_index = GetSelectedDriveIndex();
 	char fs_name[32];
 
 	memset(&SelectedDrive, 0, sizeof(SelectedDrive));
 	EnableWindow(hStart, FALSE);
 
-	if (device_index < 0)
+	if (device_index < 0) {
+		// Creating an ISO file does not involve a drive, so there is nothing to populate,
+		// but we still need to refresh the controls (and enable Start) for that mode.
+		if (IsIsoOutputSelected()) {
+			persistence_unit_selection = -1;
+			EnableControls(TRUE, FALSE);
+		}
 		goto out;
+	}
 
 	persistence_unit_selection = -1;
 	// Get data from the currently selected drive
@@ -1475,15 +1545,16 @@ DWORD WINAPI ImageScanThread(LPVOID param)
 			SetFileSystemAndClusterSize(NULL);
 			SetFSFromISO();
 			user_changed_label = FALSE;
-			SetProposedLabel(ComboBox_GetCurSel(hDeviceList));
+			SetProposedLabel(GetSelectedDriveIndex());
 		} else {
 			SendMessage(hMainDialog, WM_COMMAND, (CBN_SELCHANGE_INTERNAL << 16) | IDC_FILE_SYSTEM,
 				ComboBox_GetCurSel(hFileSystem));
 		}
 		EnableControls(TRUE, FALSE);
 		if (iso_out_path != NULL) {
-			// Commandline requested ISO output: start the build without user interaction
-			CheckDlgButton(hMainDialog, IDC_CREATE_ISO, BST_CHECKED);
+			// Commandline requested ISO output: select the matching entry and start the build
+			// without further user interaction
+			SelectIsoOutputEntry();
 			PostMessage(hMainDialog, WM_COMMAND, (WPARAM)IDC_START, 0);
 		}
 		// Lose the focus on the select ISO (but place it on Close)
@@ -1663,7 +1734,7 @@ static DWORD WINAPI BootCheckThread(LPVOID param)
 	safe_free(syslinux_ldlinux_buf[1]);
 	append_silent = FALSE;
 
-	if (ComboBox_GetCurSel(hDeviceList) == CB_ERR)
+	if (GetSelectedDriveIndex() < 0)
 		goto out;
 
 	if ((zero_drive) || (boot_type == BT_NON_BOOTABLE)) {
@@ -1675,7 +1746,7 @@ static DWORD WINAPI BootCheckThread(LPVOID param)
 	if (boot_type == BT_IMAGE) {
 		if_assert_fails(image_path != NULL)
 			goto out;
-		if (IsSourceImageLocatedOnTargetDrive((DWORD)ComboBox_GetItemData(hDeviceList, ComboBox_GetCurSel(hDeviceList)))) {
+		if (IsSourceImageLocatedOnTargetDrive((DWORD)ComboBox_GetItemData(hDeviceList, GetSelectedDriveIndex()))) {
 			// You cannot use an image that is located on the target drive
 			Notification(MB_OK | MB_ICONERROR, lmprintf(MSG_358), lmprintf(MSG_359));
 			goto out;
@@ -2555,14 +2626,21 @@ static INT_PTR CALLBACK MainCallback(HWND hDlg, UINT message, WPARAM wParam, LPA
 		case IDC_DEVICE:
 			if (HIWORD(wParam) != CBN_SELCHANGE)
 				break;
-			nb_devices = ComboBox_GetCount(hDeviceList);
+			nb_devices = GetDeviceCount();
+			if (IsIsoOutputSelected()) {
+				// No drive is involved when creating an ISO file
+				uprintf("ISO output selected: ready to create an ISO file instead of using a device");
+				PopulateProperties();
+				StopProcessSearch();
+				break;
+			}
 			PrintStatusDebug(0, (nb_devices == 1) ? MSG_208 : MSG_209, nb_devices);
 			PopulateProperties();
-			nDeviceIndex = ComboBox_GetCurSel(hDeviceList);
-			DeviceNum = (nDeviceIndex == CB_ERR) ? 0 : (DWORD)ComboBox_GetItemData(hDeviceList, nDeviceIndex);
+			nDeviceIndex = GetSelectedDriveIndex();
+			DeviceNum = (nDeviceIndex < 0) ? 0 : (DWORD)ComboBox_GetItemData(hDeviceList, nDeviceIndex);
 			SendMessage(hMainDialog, WM_COMMAND, (CBN_SELCHANGE_INTERNAL << 16) | IDC_FILE_SYSTEM,
 				ComboBox_GetCurSel(hFileSystem));
-			if (nb_devices == 0) {
+			if (nDeviceIndex < 0) {
 				// No need to run the process search if no device is selected
 				StopProcessSearch();
 			} else if (!StartProcessSearch() || !SetProcessSearch(DeviceNum)) {
@@ -2686,7 +2764,7 @@ static INT_PTR CALLBACK MainCallback(HWND hDlg, UINT message, WPARAM wParam, LPA
 				GetDrivePartitionData(SelectedDrive.DeviceNumber, tmp, sizeof(tmp), !usb_debug);
 			SetFileSystemAndClusterSize(tmp);
 			ToggleImageOptions();
-			SetProposedLabel(ComboBox_GetCurSel(hDeviceList));
+			SetProposedLabel(GetSelectedDriveIndex());
 			EnableControls(TRUE, TRUE);
 			target_type = (int)ComboBox_GetCurItemData(hPartitionScheme);
 			partition_type = (int)ComboBox_GetCurItemData(hTargetSystem);
@@ -2756,7 +2834,12 @@ static INT_PTR CALLBACK MainCallback(HWND hDlg, UINT message, WPARAM wParam, LPA
 		case IDC_START:
 			if (format_thread != NULL)
 				return (INT_PTR)TRUE;
-			if (IsChecked(IDC_CREATE_ISO)) {
+			if (IsIsoOutputSelected()) {
+				if ((image_path == NULL) || (!img_report.is_iso)) {
+					uprintf("ERROR: An ISO image must be selected to create an ISO file");
+					PrintStatus(0, MSG_086);
+					break;
+				}
 				CreateIsoOutput();
 				return (INT_PTR)TRUE;
 			}
@@ -2816,7 +2899,7 @@ static INT_PTR CALLBACK MainCallback(HWND hDlg, UINT message, WPARAM wParam, LPA
 			}
 			break;
 		case IDC_SAVE:
-			if (format_thread == NULL && (ComboBox_GetCurSel(hDeviceList) >= 0)) {
+			if (format_thread == NULL && (GetSelectedDriveIndex() >= 0)) {
 				save_image = SaveImage();
 				if (!save_image) {
 					uprintf("Unable to start image save thread");
@@ -2895,7 +2978,7 @@ static INT_PTR CALLBACK MainCallback(HWND hDlg, UINT message, WPARAM wParam, LPA
 					queued_hotplug_event = FALSE;
 					GetDevices((DWORD)ComboBox_GetCurItemData(hDeviceList));
 					EnableControls(TRUE, FALSE);
-					if (ComboBox_GetCurSel(hDeviceList) < 0) {
+					if ((GetSelectedDriveIndex() < 0) && (!IsIsoOutputSelected())) {
 						SetPartitionSchemeAndTargetSystem(FALSE);
 						SetFileSystemAndClusterSize(NULL);
 						ShowWindow(GetDlgItem(hDlg, IDS_CSM_HELP_TXT), SW_HIDE);
@@ -3216,7 +3299,7 @@ static INT_PTR CALLBACK MainCallback(HWND hDlg, UINT message, WPARAM wParam, LPA
 			(Notification(MB_OKCANCEL | MB_ICONWARNING, lmprintf(MSG_197), lmprintf(MSG_196, SelectedDrive.SectorSize)) != IDOK))
 			goto aborted_start;
 
-		nDeviceIndex = ComboBox_GetCurSel(hDeviceList);
+		nDeviceIndex = GetSelectedDriveIndex();
 		DeviceNum = (DWORD)ComboBox_GetItemData(hDeviceList, nDeviceIndex);
 		InitProgress(zero_drive || write_as_image);
 		format_thread = CreateThread(NULL, 0, FormatThread, (LPVOID)(uintptr_t)DeviceNum, 0, NULL);
@@ -3238,7 +3321,7 @@ static INT_PTR CALLBACK MainCallback(HWND hDlg, UINT message, WPARAM wParam, LPA
 		if (queued_hotplug_event)
 			SendMessage(hDlg, UM_MEDIA_CHANGE, 0, 0);
 		if (wParam == BOOTCHECK_CANCEL) {
-			nb_devices = ComboBox_GetCount(hDeviceList);
+			nb_devices = GetDeviceCount();
 			PrintStatus(0, (nb_devices == 1) ? MSG_208 : MSG_209, nb_devices);
 			PrintStatus(5000, MSG_041);
 			if (unattend_xml_path != NULL) {
@@ -3323,7 +3406,7 @@ static INT_PTR CALLBACK MainCallback(HWND hDlg, UINT message, WPARAM wParam, LPA
 				}
 				if (SCODE_CODE(ErrorStatus) == ERROR_NOT_READY) {
 					// A port cycle usually helps with a device not ready
-					int index = ComboBox_GetCurSel(hDeviceList);
+					int index = GetSelectedDriveIndex();
 					if (index >= 0) {
 						uprintf("Device not ready → Trying to cycle port...");
 						CyclePort(index);
@@ -4106,7 +4189,7 @@ extern int TestHashes(void);
 			}
 			// Alt-C => Cycle USB port for currently selected device
 			if ((msg.message == WM_SYSKEYDOWN) && (msg.wParam == 'C')) {
-				int index = ComboBox_GetCurSel(hDeviceList);
+				int index = GetSelectedDriveIndex();
 				if (index >= 0)
 					CyclePort(index);
 				continue;
@@ -4212,7 +4295,9 @@ extern int TestHashes(void);
 			}
 			// Alt-P => Toggle GPT ESP to and from Basic Data type (Windows 10 or later)
 			if ((msg.message == WM_SYSKEYDOWN) && (msg.wParam == 'P')) {
-				int index = ComboBox_GetCurSel(hDeviceList);
+				int index = GetSelectedDriveIndex();
+				if (index < 0)
+					continue;
 				DWORD DeviceNum = (DWORD)ComboBox_GetItemData(hDeviceList, index);
 				if (ToggleEsp(DeviceNum, 0))
 					CyclePort(index);

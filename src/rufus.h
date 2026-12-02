@@ -67,6 +67,8 @@
 #define RIGHT_TO_LEFT_OVERRIDE      "\u202e"
 #define DRIVE_ACCESS_TIMEOUT        15000		// How long we should retry drive access (in ms)
 #define DRIVE_ACCESS_RETRIES        150			// How many times we should retry
+#define ISO_OUTPUT_ENTRY            "Create ISO file instead of using a USB drive"
+#define DRIVE_INDEX_ISO             0x00000001	// Pseudo drive index for the "create an ISO file" device entry
 #define DRIVE_INDEX_MIN             0x00000080
 #define DRIVE_INDEX_MAX             0x000000C0
 #define MIN_DRIVE_SIZE              (8 * MB)	// Minimum size a drive must have, to be formattable

@@ -1203,10 +1203,14 @@ BOOL GetDevices(DWORD devnum)
 		IGNORE_RETVAL(ComboBox_SetItemData(hDeviceList, ComboBox_AddStringU(hDeviceList, rufus_drive[u].display_name), rufus_drive[u].index));
 		maxwidth = max(maxwidth, GetEntryWidth(hDeviceList, rufus_drive[u].display_name));
 	}
+	// Always add the "create an ISO file" pseudo entry at the end, so that the combo box
+	// indexes of the actual drives remain in sync with the rufus_drive[] array.
+	IGNORE_RETVAL(ComboBox_SetItemData(hDeviceList, ComboBox_AddStringU(hDeviceList, ISO_OUTPUT_ENTRY), DRIVE_INDEX_ISO));
+	maxwidth = max(maxwidth, GetEntryWidth(hDeviceList, ISO_OUTPUT_ENTRY));
 	// Adjust the Dropdown width to the maximum text size
 	SendMessage(hDeviceList, CB_SETDROPPEDWIDTH, (WPARAM)maxwidth, 0);
 
-	if (devnum >= DRIVE_INDEX_MIN) {
+	if ((devnum >= DRIVE_INDEX_MIN) || (devnum == DRIVE_INDEX_ISO)) {
 		for (i = 0; i < ComboBox_GetCount(hDeviceList); i++) {
 			if ((DWORD)ComboBox_GetItemData(hDeviceList, i) == devnum) {
 				found = TRUE;
