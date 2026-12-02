@@ -260,7 +260,7 @@ static BOOLEAN __stdcall ChkdskCallback(FILE_SYSTEM_CALLBACK_COMMAND Command, DW
  * TODO: Use IVdsService::QueryFileSystemTypes -> VDS_FILE_SYSTEM_TYPE_PROP
  * to get the list of unauthorised and max length for each FS.
  */
-static void ToValidLabel(char* Label, BOOL bFAT)
+static void ToValidLabel(char* Label, size_t LabelSize, BOOL bFAT)
 {
 	size_t i, j, k;
 	BOOL found;
@@ -316,9 +316,15 @@ static void ToValidLabel(char* Label, BOOL bFAT)
 			// effective label we use is an English one, and also make sure we convert the dot.
 			static_sprintf(label, "%s", SizeToHumanReadable(SelectedDrive.DiskSize, TRUE, FALSE));
 			for (i = 0; label[i] != 0; i++)
-				wLabel[i] = (label[i] == '.') ? '_' : label[i];
-			wLabel[i] = 0;
-			uprintf("FAT label is mostly underscores. Using '%S' label instead.", wLabel);
+				if (label[i] == '.')
+					label[i] = '_';
+			uprintf("FAT label is mostly underscores. Using '%s' label instead.", label);
+			// The alternate label may be longer than the (wide) label we allocated from the user input
+			// (e.g. a label with only a couple of non-ASCII chars), so don't use wLabel to store it.
+			safe_strcpy(img_report.usb_label, sizeof(img_report.usb_label), label);
+			safe_strcpy(Label, LabelSize, label);
+			free(wLabel);
+			return;
 		}
 	} else if (wcslen(wLabel) > 32) {
 		wLabel[32] = 0;
@@ -1794,7 +1800,7 @@ try_clear:
 	if (append_silent && strstr(label, " (SILENT)") == NULL)
 		static_strcat(label, " (SILENT)");
 	if (fs_type < FS_EXT2)
-		ToValidLabel(label, (fs_type == FS_FAT16) || (fs_type == FS_FAT32) || (fs_type == FS_EXFAT));
+		ToValidLabel(label, sizeof(label), (fs_type == FS_FAT16) || (fs_type == FS_FAT32) || (fs_type == FS_EXFAT));
 	ClusterSize = (DWORD)ComboBox_GetCurItemData(hClusterSize);
 	if ((ClusterSize < 0x200) || (write_as_esp))
 		ClusterSize = 0;	// 0 = default cluster size
