@@ -74,6 +74,8 @@ static BOOL existing_key = FALSE;	// For LGP set/restore
 static BOOL size_check = TRUE;
 static BOOL log_displayed = FALSE;
 static BOOL img_provided = FALSE;
+static char* iso_out_path = NULL;
+static char* unattend_override = NULL;
 static BOOL user_notified = FALSE;
 static BOOL relaunch = FALSE;
 static BOOL dont_display_image_name = FALSE;
@@ -1479,6 +1481,11 @@ DWORD WINAPI ImageScanThread(LPVOID param)
 				ComboBox_GetCurSel(hFileSystem));
 		}
 		EnableControls(TRUE, FALSE);
+		if (iso_out_path != NULL) {
+			// Commandline requested ISO output: start the build without user interaction
+			CheckDlgButton(hMainDialog, IDC_CREATE_ISO, BST_CHECKED);
+			PostMessage(hMainDialog, WM_COMMAND, (WPARAM)IDC_START, 0);
+		}
 		// Lose the focus on the select ISO (but place it on Close)
 		SendMessage(hMainDialog, WM_NEXTDLGCTL, (WPARAM)FALSE, 0);
 		// Lose the focus from Close and set it back to Start
@@ -1499,6 +1506,141 @@ out:
 }
 
 // Likewise, boot check will block message processing => use a thread
+static int PromptForWue(void);
+
+/*
+ * Build an ISO image, with the selected Windows User Experience options, instead
+ * of writing the result to a USB drive.
+ */
+static void CreateIsoOutput(void)
+{
+	EXT_DECL(iso_ext, "Rufus.iso", __VA_GROUP__("*.iso"), __VA_GROUP__(lmprintf(MSG_036)));
+	char* out_path;
+	int flags;
+
+	if (format_thread != NULL)
+		return;
+	if (image_path == NULL) {
+		PrintStatus(0, MSG_086);
+		return;
+	}
+	if (unattend_override != NULL) {
+		unattend_xml_path = safe_strdup(unattend_override);
+		flags = 0;
+	} else {
+		flags = PromptForWue();
+		if (flags < 0)
+			return;
+	}
+	if ((flags == 0) && (unattend_xml_path == NULL)) {
+		uprintf("No Windows User Experience options selected");
+	}
+	if (iso_out_path != NULL) {
+		out_path = safe_strdup(iso_out_path);
+	} else {
+		out_path = FileDialog(TRUE, NULL, &iso_ext, NULL);
+	}
+	if (out_path == NULL) {
+		if (unattend_xml_path != NULL) {
+			DeleteFileU(unattend_xml_path);
+			unattend_xml_path = NULL;
+		}
+		return;
+	}
+	if (!CreateIsoFromImage(out_path, flags))
+		uprintf("Could not create ISO image '%s'", out_path);
+	safe_free(out_path);
+}
+
+/*
+ * Display the Windows User Experience dialog and create the matching answer file.
+ * Returns the selected flags, 0 if there is nothing to do (unsupported image or the
+ * ISO already carries a '/sources/$OEM$/$$/Panther/unattend.xml'), or -1 on cancel.
+ */
+static int PromptForWue(void)
+{
+	selection_dialog_options_t selection = { 0 };
+	int i, arch;
+	uint16_t map[16] = { 0 }, b = 1;
+
+	if ((WindowsVersion.Version < WINDOWS_8) || (!IS_WINDOWS_1X(img_report)))
+		return 0;
+	if (img_report.has_panther_unattend) {
+		uprintf("NOTICE: A '/sources/$OEM$/$$/Panther/unattend.xml' was detected on the ISO.");
+		uprintf("As a result, the 'Windows User Experience dialog' will not be displayed.");
+		return 0;
+	}
+	arch = _log2(img_report.has_efi >> 1);
+	StrArrayCreate(&selection.choices, 16);
+	StrArrayCreate(&selection.tooltips, 16);
+	if (IS_WINDOWS_11(img_report)) {
+		StrArrayAdd(&selection.choices, lmprintf(MSG_329), TRUE);
+		StrArrayAdd(&selection.tooltips, lmprintf(MSG_360), TRUE);
+		MAP_BIT(UNATTEND_SECUREBOOT_TPM_MINRAM);
+	}
+	if (img_report.win_version.build >= 22500) {
+		StrArrayAdd(&selection.choices, lmprintf(MSG_330), TRUE);
+		StrArrayAdd(&selection.tooltips, lmprintf(MSG_361), TRUE);
+		MAP_BIT(UNATTEND_NO_ONLINE_ACCOUNT);
+	}
+	StrArrayAdd(&selection.choices, lmprintf(MSG_333), TRUE);
+	StrArrayAdd(&selection.tooltips, lmprintf(MSG_364), TRUE);
+	selection.username_index = _log2(b) + 1;
+	MAP_BIT(UNATTEND_SET_USER);
+	StrArrayAdd(&selection.choices, lmprintf(MSG_334), TRUE);
+	StrArrayAdd(&selection.tooltips, lmprintf(MSG_365), TRUE);
+	selection.regional_index = _log2(b) + 1;
+	MAP_BIT(UNATTEND_DUPLICATE_LOCALE);
+	StrArrayAdd(&selection.choices, lmprintf(MSG_331), TRUE);
+	StrArrayAdd(&selection.tooltips, lmprintf(MSG_362), TRUE);
+	selection.privacy_index = _log2(b) + 1;
+	MAP_BIT(UNATTEND_NO_DATA_COLLECTION);
+	if (IS_WINDOWS_11(img_report)) {
+		StrArrayAdd(&selection.choices, lmprintf(MSG_355), TRUE);
+		StrArrayAdd(&selection.tooltips, lmprintf(MSG_371), TRUE);
+		selection.edition_index = _log2(b) + 1;
+		MAP_BIT(UNATTEND_SILENT_INSTALL);
+		StrArrayAdd(&selection.choices, lmprintf(MSG_335), TRUE);
+		StrArrayAdd(&selection.tooltips, lmprintf(MSG_366), TRUE);
+		MAP_BIT(UNATTEND_DISABLE_BITLOCKER);
+		StrArrayAdd(&selection.choices, lmprintf(MSG_324), TRUE);
+		StrArrayAdd(&selection.tooltips, lmprintf(MSG_370), TRUE);
+		MAP_BIT(UNATTEND_QOL_ENHANCEMENTS);
+		if (img_report.win_version.build >= 26200) {
+			StrArrayAdd(&selection.choices, lmprintf(MSG_350), TRUE);
+			StrArrayAdd(&selection.tooltips, lmprintf(MSG_368), TRUE);
+			MAP_BIT(UNATTEND_USE_MS2023_BOOTLOADERS);
+			StrArrayAdd(&selection.choices, lmprintf(MSG_323), TRUE);
+			StrArrayAdd(&selection.tooltips, lmprintf(MSG_369), TRUE);
+			MAP_BIT(UNATTEND_APPLY_SKUSIPOLICY);
+		}
+	}
+	if (expert_mode) {
+		StrArrayAdd(&selection.choices, lmprintf(MSG_346), TRUE);
+		StrArrayAdd(&selection.tooltips, lmprintf(MSG_367), TRUE);
+		MAP_BIT(UNATTEND_FORCE_S_MODE);
+	}
+	selection.mask = remap16(unattend_xml_mask, map, FALSE);
+	selection.style = BS_AUTOCHECKBOX;
+	i = SelectionDialog(lmprintf(MSG_327), lmprintf(MSG_328), &selection);
+	StrArrayDestroy(&selection.choices);
+	StrArrayDestroy(&selection.tooltips);
+	if (i < 0)
+		return -1;
+	i = remap16(i, map, TRUE);
+	if (i == 0) {
+		uprintf("Note: No Windows User Experience options selected");
+		return 0;
+	}
+	append_silent = (i & UNATTEND_SILENT_INSTALL);
+	unattend_xml_path = CreateUnattendXml(arch, i);
+	// Remember the user preferences for the current session.
+	unattend_xml_mask &= ~(remap16(UNATTEND_FULL_MASK, map, TRUE));
+	unattend_xml_mask |= i;
+	WriteSetting32(SETTING_WUE_OPTIONS, (UNATTEND_DEFAULT_MASK << 16) | unattend_xml_mask);
+	return i;
+}
+
 static DWORD WINAPI BootCheckThread(LPVOID param)
 {
 	int i, r;
@@ -1703,76 +1845,8 @@ static DWORD WINAPI BootCheckThread(LPVOID param)
 			goto out;
 		}
 		if ((WindowsVersion.Version >= WINDOWS_8) && IS_WINDOWS_1X(img_report) && (!is_windows_to_go)) {
-			if (img_report.has_panther_unattend) {
-				uprintf("NOTICE: A '/sources/$OEM$/$$/Panther/unattend.xml' was detected on the ISO.");
-				uprintf("As a result, the 'Windows User Experience dialog' will not be displayed.");
-			} else {
-				int arch = _log2(img_report.has_efi >> 1);
-				uint16_t map[16] = { 0 }, b = 1;
-				StrArrayCreate(&selection.choices, 16);
-				StrArrayCreate(&selection.tooltips, 16);
-				if (IS_WINDOWS_11(img_report)) {
-					StrArrayAdd(&selection.choices, lmprintf(MSG_329), TRUE);
-					StrArrayAdd(&selection.tooltips, lmprintf(MSG_360), TRUE);
-					MAP_BIT(UNATTEND_SECUREBOOT_TPM_MINRAM);
-				}
-				if (img_report.win_version.build >= 22500) {
-					StrArrayAdd(&selection.choices, lmprintf(MSG_330), TRUE);
-					StrArrayAdd(&selection.tooltips, lmprintf(MSG_361), TRUE);
-					MAP_BIT(UNATTEND_NO_ONLINE_ACCOUNT);
-				}
-				StrArrayAdd(&selection.choices, lmprintf(MSG_333), TRUE);
-				StrArrayAdd(&selection.tooltips, lmprintf(MSG_364), TRUE);
-				selection.username_index = _log2(b) + 1;
-				MAP_BIT(UNATTEND_SET_USER);
-				StrArrayAdd(&selection.choices, lmprintf(MSG_334), TRUE);
-				StrArrayAdd(&selection.tooltips, lmprintf(MSG_365), TRUE);
-				selection.regional_index = _log2(b) + 1;
-				MAP_BIT(UNATTEND_DUPLICATE_LOCALE);
-				StrArrayAdd(&selection.choices, lmprintf(MSG_331), TRUE);
-				StrArrayAdd(&selection.tooltips, lmprintf(MSG_362), TRUE);
-				selection.privacy_index = _log2(b) + 1;
-				MAP_BIT(UNATTEND_NO_DATA_COLLECTION);
-				if (IS_WINDOWS_11(img_report)) {
-					StrArrayAdd(&selection.choices, lmprintf(MSG_355), TRUE);
-					StrArrayAdd(&selection.tooltips, lmprintf(MSG_371), TRUE);
-					selection.edition_index = _log2(b) + 1;
-					MAP_BIT(UNATTEND_SILENT_INSTALL);
-					StrArrayAdd(&selection.choices, lmprintf(MSG_335), TRUE);
-					StrArrayAdd(&selection.tooltips, lmprintf(MSG_366), TRUE);
-					MAP_BIT(UNATTEND_DISABLE_BITLOCKER);
-					StrArrayAdd(&selection.choices, lmprintf(MSG_324), TRUE);
-					StrArrayAdd(&selection.tooltips, lmprintf(MSG_370), TRUE);
-					MAP_BIT(UNATTEND_QOL_ENHANCEMENTS);
-					if (img_report.win_version.build >= 26200) {
-						StrArrayAdd(&selection.choices, lmprintf(MSG_350), TRUE);
-						StrArrayAdd(&selection.tooltips, lmprintf(MSG_368), TRUE);
-						MAP_BIT(UNATTEND_USE_MS2023_BOOTLOADERS);
-						StrArrayAdd(&selection.choices, lmprintf(MSG_323), TRUE);
-						StrArrayAdd(&selection.tooltips, lmprintf(MSG_369), TRUE);
-						MAP_BIT(UNATTEND_APPLY_SKUSIPOLICY);
-					}
-				}
-				if (expert_mode) {
-					StrArrayAdd(&selection.choices, lmprintf(MSG_346), TRUE);
-					StrArrayAdd(&selection.tooltips, lmprintf(MSG_367), TRUE);
-					MAP_BIT(UNATTEND_FORCE_S_MODE);
-				}
-				selection.mask = remap16(unattend_xml_mask, map, FALSE);
-				selection.style = BS_AUTOCHECKBOX;
-				i = SelectionDialog(lmprintf(MSG_327), lmprintf(MSG_328), &selection);
-				StrArrayDestroy(&selection.choices);
-				StrArrayDestroy(&selection.tooltips);
-				if (i < 0)
-					goto out;
-				i = remap16(i, map, TRUE);
-				append_silent = (i & UNATTEND_SILENT_INSTALL);
-				unattend_xml_path = CreateUnattendXml(arch, i);
-				// Remember the user preferences for the current session.
-				unattend_xml_mask &= ~(remap16(UNATTEND_FULL_MASK, map, TRUE));
-				unattend_xml_mask |= i;
-				WriteSetting32(SETTING_WUE_OPTIONS, (UNATTEND_DEFAULT_MASK << 16) | unattend_xml_mask);
-			}
+			if (PromptForWue() < 0)
+				goto out;
 		}
 
 		if ((img_report.projected_size < MAX_ISO_TO_ESP_SIZE) && HAS_REGULAR_EFI(img_report) &&
@@ -2682,6 +2756,10 @@ static INT_PTR CALLBACK MainCallback(HWND hDlg, UINT message, WPARAM wParam, LPA
 		case IDC_START:
 			if (format_thread != NULL)
 				return (INT_PTR)TRUE;
+			if (IsChecked(IDC_CREATE_ISO)) {
+				CreateIsoOutput();
+				return (INT_PTR)TRUE;
+			}
 			// Just in case
 			boot_type = (int)ComboBox_GetCurItemData(hBootType);
 			partition_type = (int)ComboBox_GetCurItemData(hPartitionScheme);
@@ -3381,6 +3459,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		{"locale",     required_argument, NULL, 'l'},
 		{"filesystem", required_argument, NULL, 'f'},
 		{"wait",       required_argument, NULL, 'w'},
+		{"iso-out",    required_argument, NULL, 'o'},
+		{"answer-file", required_argument, NULL, 'u'},
 		{0, 0, NULL, 0}
 	};
 
@@ -3573,7 +3653,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 				}
 			}
 
-			while ((opt = getopt_long(argc, argv, "ghxf:i:l:w:z:", long_options, &option_index)) != EOF) {
+			while ((opt = getopt_long(argc, argv, "ghxf:i:l:w:z:o:u:", long_options, &option_index)) != EOF) {
 				switch (opt) {
 				case 'x':
 					enable_HDDs = TRUE;
@@ -3623,6 +3703,14 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 				case 'w':
 					wait_for_mutex = atoi(optarg);
 					break;
+				case 'o':
+					safe_free(iso_out_path);
+					iso_out_path = safe_strdup(optarg);
+					break;
+				case 'u':
+					safe_free(unattend_override);
+					unattend_override = safe_strdup(optarg);
+					break;
 				case 'h':
 					PrintUsage(argv[0]);
 					goto out;
@@ -3655,8 +3743,8 @@ skip_args_processing:
 	fd = fopenU(ini_path, ini_flags);	// Will create the file if portable mode is requested
 #if !defined(ALPHA)
 	// Using the string directly in safe_strcmp() would call GetSignatureName() twice
-	tmp = GetSignatureName(NULL, NULL, NULL, FALSE);
-	vc |= (safe_strcmp(tmp, cert_name[0]) == 0);
+	// Custom build: skip the "unofficial version" prompt so it can run unattended.
+	vc |= 1;
 #else
 	// So as not to multiply user prompts, as well as officialize our own GitHub builds,
 	// we sign ALPHAs using disposable (non Authenticode) self-signed credentials.

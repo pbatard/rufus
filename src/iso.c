@@ -45,6 +45,7 @@
 #include "rufus.h"
 #include "ui.h"
 #include "vhd.h"
+#include "wue.h"
 #include "drive.h"
 #include "libfat.h"
 #include "missing.h"
@@ -2291,7 +2292,7 @@ DWORD WINAPI IsoSaveImageThread(void* param)
 		app_data_dir, FILES_DIR, APPLICATION_ARCH, label, letters[0], img_save->ImagePath);
 	uprintf("Running command: '%s'", cmd);
 	// For detecting typical oscdimg commandline progress report of type: "\r15.5% complete"
-	r = RunCommandWithProgress(cmd, sysnative_dir, FALSE, MSG_261, ".*\r([0-9\\.]+)% complete.*");
+	r = RunCommandWithProgress(cmd, sysnative_dir, TRUE, MSG_261, ".*\r([0-9\\.]+)% complete.*");
 
 out:
 	safe_closehandle(exe);
@@ -2306,4 +2307,272 @@ out:
 	safe_free(img_save->DevicePath);
 	safe_free(img_save->ImagePath);
 	ExitThread(r);
+}
+
+/*
+ * Build a bootable ISO image from the currently selected ISO image, applying the
+ * Windows User Experience options, instead of writing the result to a USB drive.
+ * The image is extracted to a temporary directory that is exposed through a
+ * temporary drive letter (so that the existing drive-based customization code
+ * can be reused as-is) and then repacked with oscdimg.exe.
+ */
+typedef struct {
+	char* out_path;
+	char drive;
+	char work_dir[MAX_PATH];
+	int flags;
+} ISO_BUILD;
+
+static char GetNextFreeDriveLetter(void)
+{
+	DWORD mask = GetLogicalDrives();
+	char c;
+
+	for (c = 'D'; c <= 'Z'; c++) {
+		if ((mask & (1 << (c - 'A'))) == 0)
+			return c;
+	}
+	return 0;
+}
+
+static BOOL MapDriveToDir(char letter, const char* dir)
+{
+	char dev_name[3] = { 0 }, target[2 * MAX_PATH];
+
+	dev_name[0] = letter;
+	dev_name[1] = ':';
+	static_sprintf(target, "\\??\\%s", dir);
+	return DefineDosDeviceA(DDD_RAW_TARGET_PATH, dev_name, target) != 0;
+}
+
+static void UnmapDriveFromDir(char letter, const char* dir)
+{
+	char dev_name[3] = { 0 }, target[2 * MAX_PATH];
+
+	dev_name[0] = letter;
+	dev_name[1] = ':';
+	static_sprintf(target, "\\??\\%s", dir);
+	DefineDosDeviceA(DDD_REMOVE_DEFINITION, dev_name, target);
+}
+
+static BOOL EnsureOscdimg(void)
+{
+	char path[MAX_PATH];
+
+	static_sprintf(path, "%s\\%s\\oscdimg_%s.exe", app_data_dir, FILES_DIR, APPLICATION_ARCH);
+	if (PathFileExistsU(path))
+		return TRUE;
+	uprintf("Downloading 'oscdimg.exe'...");
+	IGNORE_RETVAL(_chdirU(app_data_dir));
+	IGNORE_RETVAL(_mkdir(FILES_DIR));
+	if (DownloadToFileOrBufferEx(OSCDIMG_URL, path, SYMBOL_SERVER_USER_AGENT, NULL, hMainDialog, FALSE) < 64 * KB) {
+		uprintf("ERROR: Could not download 'oscdimg.exe'");
+		return FALSE;
+	}
+	return FileMatchesHash(path, OSCDIMG_HASH);
+}
+
+
+/*
+ * oscdimg writes a bogus El Torito load size (1) for the UEFI boot image instead of
+ * the image size in 512-byte sectors (Microsoft media uses 2880). Some firmwares
+ * refuse to boot that, so fix the catalog entry up after the image is built.
+ */
+static BOOL FixUefiLoadSize(const char* iso_path, const char* efi_img_path)
+{
+	HANDLE hIso;
+	uint8_t pvd[2048], catalog[2048], head[16], efi_head[16];
+	uint32_t cat_lba, rba, img_size;
+	uint16_t cur;
+	BOOL fixed = FALSE;
+	DWORD n;
+	int off;
+
+	img_size = _filesizeU(efi_img_path);
+	if ((img_size == 0) || (img_size % 512 != 0) || (img_size / 512 > 0xFFFF))
+		return FALSE;
+	hIso = CreateFileU(iso_path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+	if (hIso == INVALID_HANDLE_VALUE)
+		return FALSE;
+	{
+		HANDLE hEfi = CreateFileU(efi_img_path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+		if ((hEfi == INVALID_HANDLE_VALUE) || (!ReadFile(hEfi, efi_head, sizeof(efi_head), &n, NULL) || (n != sizeof(efi_head)))) {
+			safe_closehandle(hEfi);
+			CloseHandle(hIso);
+			return FALSE;
+		}
+		safe_closehandle(hEfi);
+	}
+	if ((SetFilePointer(hIso, 17 * 2048, NULL, FILE_BEGIN) == INVALID_SET_FILE_POINTER) ||
+		(!ReadFile(hIso, pvd, sizeof(pvd), &n, NULL)) || (n != sizeof(pvd))) {
+		CloseHandle(hIso);
+		return FALSE;
+	}
+	cat_lba = ((uint32_t)pvd[0x47]) | ((uint32_t)pvd[0x48] << 8) | ((uint32_t)pvd[0x49] << 16) | ((uint32_t)pvd[0x4A] << 24);
+	if ((cat_lba == 0) || (SetFilePointer(hIso, (LONG)(cat_lba * 2048), NULL, FILE_BEGIN) == INVALID_SET_FILE_POINTER) ||
+		(!ReadFile(hIso, catalog, sizeof(catalog), &n, NULL)) || (n != sizeof(catalog))) {
+		CloseHandle(hIso);
+		return FALSE;
+	}
+	for (off = 32; off + 32 <= (int)sizeof(catalog); off += 32) {
+		rba = ((uint32_t)catalog[off + 8]) | ((uint32_t)catalog[off + 9] << 8) |
+			((uint32_t)catalog[off + 10] << 16) | ((uint32_t)catalog[off + 11] << 24);
+		cur = (uint16_t)(catalog[off + 6] | (catalog[off + 7] << 8));
+		if ((rba == 0) || (cur == img_size / 512))
+			continue;
+		if ((SetFilePointer(hIso, (LONG)(rba * 2048), NULL, FILE_BEGIN) == INVALID_SET_FILE_POINTER) ||
+			(!ReadFile(hIso, head, sizeof(head), &n, NULL)) || (n != sizeof(head)))
+			continue;
+		if (memcmp(head, efi_head, sizeof(head)) != 0)
+			continue;
+		catalog[off + 6] = (uint8_t)(img_size / 512);
+		catalog[off + 7] = (uint8_t)((img_size / 512) >> 8);
+		if ((SetFilePointer(hIso, (LONG)(cat_lba * 2048 + off + 6), NULL, FILE_BEGIN) != INVALID_SET_FILE_POINTER))
+			fixed = (WriteFile(hIso, &catalog[off + 6], 2, &n, NULL) && (n == 2));
+		break;
+	}
+	CloseHandle(hIso);
+	return fixed;
+}
+
+static DWORD WINAPI IsoBuildThread(void* param)
+{
+	ISO_BUILD* b = (ISO_BUILD*)param;
+	char cmd[6 * KB], drive_root[4] = "X:\\", boot_x86[2 * MAX_PATH], boot_efi[2 * MAX_PATH];
+	char bootdata[4 * MAX_PATH + 8] = "", bootdata_arg[4 * MAX_PATH + 8] = "";
+	DWORD r = ERROR_GEN_FAILURE;
+
+	drive_root[0] = b->drive;
+	if (!MapDriveToDir(b->drive, b->work_dir)) {
+		uprintf("ERROR: Could not map '%s' to drive %c: : %s", b->work_dir, b->drive, WindowsErrorString());
+		goto out;
+	}
+
+	uprintf("Extracting '%s' to '%s'...", image_path, b->work_dir);
+	if (!ExtractISO(image_path, drive_root, FALSE)) {
+		uprintf("ERROR: Could not extract the ISO image to '%s'", b->work_dir);
+		goto out;
+	}
+
+	if (b->flags != 0) {
+		if (!ApplyWindowsCustomization(b->drive, b->flags)) {
+			uprintf("ERROR: Could not apply the Windows User Experience options");
+			goto out;
+		}
+	} else if (unattend_xml_path != NULL) {
+		// No WUE flags but an explicit answer file was provided: just drop it in place.
+		char answer_dst[2 * MAX_PATH];
+		static_sprintf(answer_dst, "%s\\sources\\$OEM$\\$$\\Panther", b->work_dir);
+		if (SHCreateDirectoryExA(NULL, answer_dst, NULL) != ERROR_SUCCESS) {
+			uprintf("ERROR: Could not create '%s'", answer_dst);
+			goto out;
+		}
+		static_sprintf(answer_dst, "%s\\sources\\$OEM$\\$$\\Panther\\unattend.xml", b->work_dir);
+		if (!CopyFileU(unattend_xml_path, answer_dst, FALSE)) {
+			uprintf("ERROR: Could not copy '%s' to '%s'", unattend_xml_path, answer_dst);
+			goto out;
+		}
+		uprintf("Created '%s'", answer_dst);
+	}
+
+	if (!EnsureOscdimg())
+		goto out;
+
+	// Reuse the boot images of the source ISO if they were extracted with it.
+	static_sprintf(boot_x86, "%s\\boot\\etfsboot.com", b->work_dir);
+	static_sprintf(boot_efi, "%s\\efi\\microsoft\\boot\\efisys_noprompt.bin", b->work_dir);
+	if (!PathFileExistsU(boot_efi))
+		static_sprintf(boot_efi, "%s\\efi\\microsoft\\boot\\efisys.bin", b->work_dir);
+	if (PathFileExistsU(boot_x86) && PathFileExistsU(boot_efi)) {
+		static_sprintf(bootdata, "-bootdata:2#p0,e,b%s#pEF,e,b%s", boot_x86, boot_efi);
+	} else if (PathFileExistsU(boot_efi)) {
+		static_sprintf(bootdata, "-bootdata:1#pEF,e,b%s", boot_efi);
+	} else {
+		uprintf("WARNING: No El Torito boot images found - the resulting ISO may not be bootable");
+	}
+
+	// Delete any pre-existing target so that oscdimg is guaranteed to create it anew.
+	DeleteFileU(b->out_path);
+	if (bootdata[0] != 0) {
+		static_sprintf(bootdata_arg, "\"%s\"", bootdata);
+	}
+	static_sprintf(cmd, "\"%s\\%s\\oscdimg_%s.exe\" -m -o -u2 -udfver102 %s \"%s\" \"%s\"",
+		app_data_dir, FILES_DIR, APPLICATION_ARCH, bootdata_arg, b->work_dir, b->out_path);
+	uprintf("Running command: '%s'", cmd);
+	r = RunCommandWithProgress(cmd, sysnative_dir, FALSE, MSG_261, ".*\r([0-9\\.]+)% complete.*");
+	if (r != 0) {
+		SetLastError(r);
+		uprintf("Failed to create ISO image: %s", WindowsErrorString());
+		ErrorStatus = RUFUS_ERROR(SCODE_CODE(r));
+	} else {
+		if (FixUefiLoadSize(b->out_path, boot_efi))
+			uprintf("Fixed up UEFI El Torito load size for '%s'", _filenameU(boot_efi));
+		uprintf("Created '%s'", b->out_path);
+	}
+
+out:
+	UnmapDriveFromDir(b->drive, b->work_dir);
+	SHDeleteDirectoryExU(NULL, b->work_dir, FOF_NO_UI);
+	safe_free(b->out_path);
+	safe_free(b);
+	PostMessage(hMainDialog, UM_FORMAT_COMPLETED, (WPARAM)TRUE, 0);
+	ExitThread(0);
+}
+
+/*
+ * Create an ISO image from the currently selected ISO, with the provided Windows
+ * User Experience flags, instead of writing the result to a physical drive.
+ */
+BOOL CreateIsoFromImage(const char* out_path, int flags)
+{
+	ISO_BUILD* b;
+	char work_dir[MAX_PATH];
+
+	if (op_in_progress || (format_thread != NULL))
+		return FALSE;
+	if ((image_path == NULL) || (out_path == NULL))
+		return FALSE;
+	if (GetTempDirNameU(temp_dir, APPLICATION_NAME, 0, work_dir) == 0) {
+		uprintf("ERROR: Could not create a temporary directory: %s", WindowsErrorString());
+		return FALSE;
+	}
+
+	b = calloc(1, sizeof(ISO_BUILD));
+	if (b == NULL) {
+		SHDeleteDirectoryExU(NULL, work_dir, FOF_NO_UI);
+		return FALSE;
+	}
+	b->out_path = safe_strdup(out_path);
+	if (b->out_path == NULL) {
+		free(b);
+		SHDeleteDirectoryExU(NULL, work_dir, FOF_NO_UI);
+		return FALSE;
+	}
+	b->flags = flags;
+	b->drive = GetNextFreeDriveLetter();
+	if (b->drive == 0) {
+		uprintf("ERROR: Could not find a free drive letter");
+		safe_free(b->out_path);
+		safe_free(b);
+		SHDeleteDirectoryExU(NULL, work_dir, FOF_NO_UI);
+		return FALSE;
+	}
+	static_strcpy(b->work_dir, work_dir);
+
+	uprintf("\r\nCreating ISO image '%s' from '%s'", out_path, image_path);
+	SendMessage(hMainDialog, UM_PROGRESS_INIT, 0, 0);
+	ErrorStatus = 0;
+	EnableControls(FALSE, FALSE);
+	InitProgress(TRUE);
+	format_thread = CreateThread(NULL, 0, IsoBuildThread, b, 0, NULL);
+	if (format_thread == NULL) {
+		uprintf("Unable to start ISO creation thread");
+		safe_free(b->out_path);
+		safe_free(b);
+		SHDeleteDirectoryExU(NULL, b->work_dir, FOF_NO_UI);
+		PostMessage(hMainDialog, UM_FORMAT_COMPLETED, (WPARAM)FALSE, 0);
+		return FALSE;
+	}
+	SendMessage(hMainDialog, UM_TIMER_START, 0, 0);
+	return TRUE;
 }

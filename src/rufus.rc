@@ -74,6 +74,7 @@ BEGIN
     CONTROL         "Create extended label and icon files",IDC_EXTENDED_LABEL,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,8,231,216,10
     CONTROL         "Check device for bad blocks",IDC_BAD_BLOCKS,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,8,241,112,10
+    CONTROL         "Create ISO file instead of USB",IDC_CREATE_ISO,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,8,283,140,10
     COMBOBOX        IDC_NB_PASSES,128,241,96,10,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Status",IDS_STATUS_TXT,8,254,23,9,NOT WS_GROUP
     CONTROL         "",IDC_PROGRESS,"msctls_progress32",PBS_SMOOTH | WS_BORDER,8,273,216,9
