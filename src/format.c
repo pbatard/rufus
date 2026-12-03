@@ -260,7 +260,7 @@ static BOOLEAN __stdcall ChkdskCallback(FILE_SYSTEM_CALLBACK_COMMAND Command, DW
  * TODO: Use IVdsService::QueryFileSystemTypes -> VDS_FILE_SYSTEM_TYPE_PROP
  * to get the list of unauthorised and max length for each FS.
  */
-static void ToValidLabel(char* Label, BOOL bFAT)
+static void ToValidLabel(char* Label, size_t LabelSize, BOOL bFAT)
 {
 	size_t i, j, k;
 	BOOL found;
@@ -326,7 +326,9 @@ static void ToValidLabel(char* Label, BOOL bFAT)
 
 	// Needed for disk by label isolinux.cfg workaround
 	wchar_to_utf8_no_alloc(wLabel, img_report.usb_label, sizeof(img_report.usb_label));
-	safe_strcpy(Label, strlen(Label) + 1, img_report.usb_label);
+	// Must use LabelSize — sanitized labels (e.g. size-based "7_9 GB") can be longer than the
+	// original input, so strlen(Label)+1 would truncate the result written back to Label.
+	safe_strcpy(Label, LabelSize, img_report.usb_label);
 	free(wLabel);
 }
 
@@ -513,7 +515,7 @@ static BOOL FormatNativeVds(DWORD DriveIndex, uint64_t PartitionOffset, DWORD Cl
 					continue;
 
 				bFoundVolume = TRUE;
-				if (strcmp(Label, FileSystemLabel[FS_UDF]) == 0)
+				if (strcmp(FSName, FileSystemLabel[FS_UDF]) == 0)
 					usFsVersion = ReadSetting32(SETTING_USE_UDF_VERSION);
 				if (ClusterSize < 0x200) {
 					ClusterSize = 0;
@@ -1047,6 +1049,9 @@ BOOL WritePBR(HANDLE hLogicalVolume)
 				break;
 			fake_fd._offset += 6 * SelectedDrive.SectorSize;
 		}
+		// break above only exits the for-loop; treat incomplete primary/backup writes as failure
+		if (i < 2)
+			break;
 		return TRUE;
 	case FS_NTFS:
 		uprintf(using_msg, bt_to_name(), "NTFS");
@@ -1794,7 +1799,7 @@ try_clear:
 	if (append_silent && strstr(label, " (SILENT)") == NULL)
 		static_strcat(label, " (SILENT)");
 	if (fs_type < FS_EXT2)
-		ToValidLabel(label, (fs_type == FS_FAT16) || (fs_type == FS_FAT32) || (fs_type == FS_EXFAT));
+		ToValidLabel(label, sizeof(label), (fs_type == FS_FAT16) || (fs_type == FS_FAT32) || (fs_type == FS_EXFAT));
 	ClusterSize = (DWORD)ComboBox_GetCurItemData(hClusterSize);
 	if ((ClusterSize < 0x200) || (write_as_esp))
 		ClusterSize = 0;	// 0 = default cluster size
@@ -1875,7 +1880,7 @@ try_clear:
 	} else if (IS_EXT(fs_type)) {
 		const char* ext_label = GetExtFsLabel(DriveIndex, 0);
 		if (ext_label != NULL)
-			static_strcpy(img_report.usb_label, label);
+			static_strcpy(img_report.usb_label, ext_label);
 	}
 
 	if (boot_type != BT_NON_BOOTABLE) {

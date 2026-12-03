@@ -1292,7 +1292,7 @@ static void md5_write(HASH_CONTEXT *ctx, const uint8_t *buf, size_t len)
 
 		num = MD5_BLOCKSIZE - num;
 		if (len < num) {
-			memcpy(p, buf, num);
+			memcpy(p, buf, len);
 			return;
 		}
 		memcpy(p, buf, num);
