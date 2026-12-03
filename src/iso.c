@@ -1641,6 +1641,8 @@ out:
 		if (fd_md5sum != NULL) {
 			uprintf("Created: %s\\%s (%s)", dest_dir, md5sum_name[0], SizeToHumanReadable(ftell(fd_md5sum), FALSE, FALSE));
 			fclose(fd_md5sum);
+			// Reset, so that a later extraction doesn't reuse (or re-close) the stale handle
+			fd_md5sum = NULL;
 		} else if (md5sum_data != NULL) {
 			safe_free(md5sum_data);
 			md5sum_size = 0;
