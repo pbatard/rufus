@@ -1332,11 +1332,10 @@ void trim(char* str)
 	if (str == NULL)
 		return;
 	l = strlen(str);
-	if (l < 1)
-		return;
-	while (isspace(str[l - 1]))
+	// Check l first, so that an all-whitespace string doesn't get us to read str[-1]
+	while (l > 0 && isspaceU(str[l - 1]))
 		str[--l] = '\0';
-	for (p = str; *p != '\0' && isspace(*p); p++, l--);
+	for (p = str; *p != '\0' && isspaceU(*p); p++, l--);
 	memmove(str, p, l + 1);
 }
 
