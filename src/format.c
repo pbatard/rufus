@@ -256,9 +256,10 @@ static BOOLEAN __stdcall ChkdskCallback(FILE_SYSTEM_CALLBACK_COMMAND Command, DW
 }
 
 /*
- * Converts an UTF-8 label to a valid FAT/NTFS one
- * TODO: Use IVdsService::QueryFileSystemTypes -> VDS_FILE_SYSTEM_TYPE_PROP
- * to get the list of unauthorised and max length for each FS.
+ * Converts an UTF-8 label to a valid FAT/NTFS one.
+ * Label MUST be large enough to accomodate MAX_UTF16_LABEL_SIZE converted to UTF-8.
+ * TODO: We could also use IVdsService::QueryFileSystemTypes -> VDS_FILE_SYSTEM_TYPE_PROP
+ * to get the list of unauthorised chars and max label length for each FS.
  */
 static void ToValidLabel(char* Label, BOOL bFAT)
 {
@@ -267,12 +268,16 @@ static void ToValidLabel(char* Label, BOOL bFAT)
 	const WCHAR unauthorized[] = L"*?,;:/\\|+=<>[]\"";
 	const WCHAR to_underscore[] = L"\t.";
 	char label[16] = { 0 };
-	WCHAR *wLabel = utf8_to_wchar(Label);
+	WCHAR wLabel[MAX_LABEL_SIZE + 1] = { 0 };
 
-	if (wLabel == NULL)
+	utf8_to_wchar_no_alloc(Label, wLabel, MAX_LABEL_SIZE);
+
+	if (wLabel[0] == L'\0')
 		return;
 
-	for (i = 0, k = 0; i < wcslen(wLabel); i++) {
+	if_assert_fails(wLabel[MAX_LABEL_SIZE] == L'\0')
+		return;
+	for (i = 0, k = 0; wLabel[i] != L'\0'; i++) {
 		if (bFAT) {	// NTFS does allows all the FAT unauthorized above
 			found = FALSE;
 			for (j = 0; j < wcslen(unauthorized); j++) {
@@ -320,14 +325,11 @@ static void ToValidLabel(char* Label, BOOL bFAT)
 			wLabel[i] = 0;
 			uprintf("FAT label is mostly underscores. Using '%S' label instead.", wLabel);
 		}
-	} else if (wcslen(wLabel) > 32) {
-		wLabel[32] = 0;
 	}
 
 	// Needed for disk by label isolinux.cfg workaround
 	wchar_to_utf8_no_alloc(wLabel, img_report.usb_label, sizeof(img_report.usb_label));
-	safe_strcpy(Label, strlen(Label) + 1, img_report.usb_label);
-	free(wLabel);
+	safe_strcpy(Label, UTF16_TO_UTF8_SIZE(MAX_LABEL_SIZE), img_report.usb_label);
 }
 
 /*
@@ -1457,7 +1459,7 @@ DWORD WINAPI FormatThread(void* param)
 	uint8_t *buffer = NULL, extra_partitions = 0;
 	char *bb_msg, *volume_name = NULL;
 	char drive_name[] = "?:\\";
-	char drive_letters[27], fs_name[32], label[64];
+	char drive_letters[27], fs_name[32], label[UTF16_TO_UTF8_SIZE(MAX_LABEL_SIZE)];
 	char path[MAX_PATH], *userdir;
 	char efi_dst[] = "?:\\efi\\boot\\bootx64.efi";
 	char kolibri_dst[] = "?:\\MTLD_F32";
@@ -1465,7 +1467,7 @@ DWORD WINAPI FormatThread(void* param)
 
 	windows_to_go = (image_options & IMOP_WINTOGO) && (boot_type == BT_IMAGE) && HAS_WINTOGO(img_report) &&
 		(ComboBox_GetCurItemData(hImageOption) == IMOP_WIN_TO_GO);
-	large_drive = (SelectedDrive.DiskSize > (1*TB));
+	large_drive = (SelectedDrive.DiskSize > (1 * TB));
 	if (large_drive)
 		uprintf("Notice: Large drive detected (may produce short writes)");
 

@@ -89,6 +89,7 @@
 #define MAX_DEFAULT_LIST_CARD_SIZE  (500 * GB)	// Size above which we don't list a card without enable HDD or Alt-F
 #define MAX_SECTORS_TO_CLEAR        (8 * MB / 512)	// Sectors to zap when clearing the MBR/GPT (must be >34)
 #define MAX_PE_SIZE                 (256 * MB)	// Maximum size of any PE file (UEFI bootloader) we want to process
+#define MAX_LABEL_SIZE              32			// Maximum label size (in UTF-16 characters)
 #define MAX_USERNAME_LENGTH         128			// Maximum size we'll accept for a WUE specified username
 #define MAX_WININST                 4			// Max number of install[.wim|.esd] we can handle on an image
 #define MAX_MARKER                  80.0f		// Max number of '+' signs we display for progress
@@ -156,6 +157,7 @@
 // Also add '&', even as it could be escaped, as it's just not worth the trouble...
 #define USERNAME_INVALID_CHARS      "/\\[]:;|=,+*?<>%@&\""
 #define IS_POWER_OF_2(x)            ((x != 0) && (((x) & ((x) - 1)) == 0))
+#define UTF16_TO_UTF8_SIZE(x)       ((x) * 3 + 1)
 #define IGNORE_RETVAL(expr)         do { (void)(expr); } while(0)
 #ifndef ARRAYSIZE
 #define ARRAYSIZE(A)                (sizeof(A)/sizeof((A)[0]))
@@ -426,8 +428,8 @@ typedef struct {
 } efi_boot_entry_t; 
 
 typedef struct {
-	char label[192];					// 3*64 to account for UTF-8
-	char usb_label[192];				// converted USB label for workaround
+	char label[UTF16_TO_UTF8_SIZE(MAX_LABEL_SIZE)];
+	char usb_label[UTF16_TO_UTF8_SIZE(MAX_LABEL_SIZE)]; // converted USB label for workaround
 	char cfg_path[128];					// path to the ISO's isolinux.cfg
 	char reactos_path[128];				// path to the ISO's freeldr.sys or setupldr.sys
 	char wininst_path[MAX_WININST][64];	// path to the Windows install image(s)
