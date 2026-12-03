@@ -515,7 +515,7 @@ static BOOL FormatNativeVds(DWORD DriveIndex, uint64_t PartitionOffset, DWORD Cl
 					continue;
 
 				bFoundVolume = TRUE;
-				if (strcmp(Label, FileSystemLabel[FS_UDF]) == 0)
+				if (strcmp(FSName, FileSystemLabel[FS_UDF]) == 0)
 					usFsVersion = ReadSetting32(SETTING_USE_UDF_VERSION);
 				if (ClusterSize < 0x200) {
 					ClusterSize = 0;
@@ -1049,6 +1049,8 @@ BOOL WritePBR(HANDLE hLogicalVolume)
 				break;
 			fake_fd._offset += 6 * SelectedDrive.SectorSize;
 		}
+		if (i < 2)
+			break;
 		return TRUE;
 	case FS_NTFS:
 		uprintf(using_msg, bt_to_name(), "NTFS");
@@ -1877,7 +1879,7 @@ try_clear:
 	} else if (IS_EXT(fs_type)) {
 		const char* ext_label = GetExtFsLabel(DriveIndex, 0);
 		if (ext_label != NULL)
-			static_strcpy(img_report.usb_label, label);
+			static_strcpy(img_report.usb_label, ext_label);
 	}
 
 	if (boot_type != BT_NON_BOOTABLE) {

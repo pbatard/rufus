@@ -711,7 +711,9 @@ ezxml_t ezxml_parse_fd(int fd)
     }
     else { // mmap failed, read file into memory
 #endif // EZXML_NOMMAP
-        l = (ssize_t)_read(fd, m = malloc((size_t)st.st_size), (unsigned int)st.st_size);
+        m = malloc((size_t)st.st_size);
+        if (m == NULL) return NULL;
+        l = (ssize_t)_read(fd, m, (unsigned int)st.st_size);
         if (l < 0) { free(m); return NULL; };
         root = (ezxml_root_t)ezxml_parse_str(m, l);
         if (!root) { free(m); return NULL; };

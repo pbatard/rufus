@@ -1579,7 +1579,7 @@ static BOOL ClearEspInfo(uint8_t index)
 BOOL ToggleEsp(DWORD DriveIndex, uint64_t PartitionOffset)
 {
 	char *volume_name, mount_point[] = DEFAULT_ESP_MOUNT_POINT;
-	int i, j, esp_index = -1;
+	int i, j, esp_index = -1, info_index = -1;
 	BOOL r, ret = FALSE, delete_data = FALSE;
 	HANDLE hPhysical;
 	DWORD dl_size, size, offset;
@@ -1672,6 +1672,7 @@ BOOL ToggleEsp(DWORD DriveIndex, uint64_t PartitionOffset)
 						}
 						if (CompareGUID(&stored_guid, guid)) {
 							esp_index = j;
+							info_index = i;
 							delete_data = TRUE;
 							if (DriveLayout->PartitionStyle == PARTITION_STYLE_GPT)
 								DriveLayout->PartitionEntry[esp_index].Gpt.PartitionType = PARTITION_GENERIC_ESP;
@@ -1709,7 +1710,8 @@ BOOL ToggleEsp(DWORD DriveIndex, uint64_t PartitionOffset)
 	if (PartitionOffset == 0) {
 		if (delete_data) {
 			// We successfully reverted ESP from Basic Data -> Delete stored ESP info
-			ClearEspInfo((uint8_t)j);
+			if (info_index >= 0)
+				ClearEspInfo((uint8_t)info_index);
 		} else if (!IsDriveLetterInUse(*mount_point)) {
 			// We successfully switched ESP to Basic Data -> Try to mount it
 			volume_name = GetLogicalName(DriveIndex, DriveLayout->PartitionEntry[esp_index].StartingOffset.QuadPart, TRUE, FALSE);

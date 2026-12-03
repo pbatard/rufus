@@ -764,7 +764,7 @@ BOOL StartProcessSearch(void)
 		uprintf("Failed to start process search thread: %s", WindowsErrorString());
 		return FALSE;
 	}
-	SetThreadPriority(SearchProcessThread, THREAD_PRIORITY_LOWEST);
+	SetThreadPriority(hSearchProcessThread, THREAD_PRIORITY_LOWEST);
 
 	// Wait until we have hLock
 	for (i = 0; (i < 50) && (blocking_process.hLock == NULL); i++)
@@ -794,8 +794,8 @@ void StopProcessSearch(void)
 	if (WaitForSingleObject(hSearchProcessThread, SEARCH_PROCESS_LOCK_TIMEOUT) != WAIT_OBJECT_0) {
 		uprintf("Process search thread did not exit within timeout - forcefully terminating it!");
 		TerminateThread(hSearchProcessThread, 0);
-		CloseHandle(hSearchProcessThread);
 	}
+	CloseHandle(hSearchProcessThread);
 	hSearchProcessThread = NULL;
 }
 
