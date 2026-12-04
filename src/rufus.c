@@ -1125,7 +1125,9 @@ static void DisplayISOProps(void)
 	if (img_report.has_efi == 0x80)
 		uprintf("  Uses: EFI (through '%s')", img_report.efi_img_path);
 	else
-		PRINT_ISO_PROP(img_report.has_efi, "  Uses: EFI %s", HAS_WIN7_EFI(img_report) ? "(win7_x64)" : "");
+		PRINT_ISO_PROP(img_report.has_efi, "  Uses: UEFI %s", HAS_WIN7_EFI(img_report) ? "(win7_x64)" :
+			(img_report.has_secureboot_bootloader ? (IS_CA_2023_SIGNED(img_report) ?
+				"with Secure Boot (CA 2023)" : "with Secure Boot (CA 2011)") : ""));
 	PRINT_ISO_PROP(HAS_BOOTMGR(img_report), "  Uses: Bootmgr (%s)",
 		HAS_BOOTMGR_BIOS(img_report) ? (HAS_BOOTMGR_EFI(img_report) ? "BIOS and UEFI" : "BIOS only") : "UEFI only");
 	PRINT_ISO_PROP(HAS_WINPE(img_report), "  Uses: WinPE %s", (img_report.uses_minint) ? "(with /minint)" : "");
@@ -1286,6 +1288,11 @@ void GetBootladerInfo(void)
 			img_report.has_secureboot_bootloader |= 1;
 		uprintf("  • %s%s", img_report.efi_boot_entry[i].path, sb_signed ? "*" : "");
 		r = IsBootloaderRevoked(buf, len);
+		// The call above also tells us if the bootloader uses any of the CA 2023
+		if (r >= 0 && r & CA_2023_SIGNED) {
+			img_report.has_secureboot_bootloader |= CA_2023_SIGNED;
+			r &= 0xff;
+		}
 		if (r > 0) {
 			assert(r <= ARRAYSIZE(revocation_type));
 			assert(r <= 7);

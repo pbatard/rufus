@@ -1223,7 +1223,7 @@ void GetEfiBootInfo(char* buf, size_t buf_size, const char* source)
 			for (j = 0; j < ARRAYSIZE(boot_info); j++) {
 				if (memcmp(&buf[i], boot_info[j].search_string, strlen(boot_info[j].search_string)) == 0) {
 					i += strlen(boot_info[j].search_string);
-					for (k = 0; k < 32 && i + k < buf_size - 1 && !isspace(buf[i + k]); k++);
+					for (k = 0; k < 32 && i + k < buf_size - 1 && !isspaceU(buf[i + k]); k++);
 					buf[i + k] = '\0';
 					uprintf("  Detected %s version: %s (from '%s')", boot_info[j].label, &buf[i], source);
 					return;

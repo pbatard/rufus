@@ -2454,11 +2454,17 @@ int IsBootloaderRevoked(uint8_t* buf, uint32_t len)
 				uprintf("  Note: This bootloader will fail Secure Boot validation on systems that");
 				uprintf("  have not been updated to use the latest Secure Boot certificates");
 			} else if (strcmp(info.name, "Microsoft Corporation UEFI CA 2011") == 0 ||
-				strcmp(info.name, "Microsoft UEFI CA 2023") == 0) {
+				strcmp(info.name, "Microsoft UEFI CA 2023") == 0 ||
+				// Not sure whether OROM gets enabled with 3-rd party...
+				strcmp(info.name, "Microsoft Option ROM UEFI CA 2023") == 0) {
 				uprintf("  Note: This bootloader may fail Secure Boot validation on *some* systems,");
 				uprintf("  unless you enable \"Microsoft 3rd-party UEFI CA\" in your 'BIOS'.");
 			}
 		}
+		// Look for a trailing "CA 2023" in the cert name to indicate use of the newer CA 2023 creds
+		char* p = strstr(info.name, "CA 2023");
+		if (p != NULL && p[7] == '\0')
+			revoked |= CA_2023_SIGNED;
 	}
 
 	return revoked;
