@@ -2470,6 +2470,49 @@ int IsBootloaderRevoked(uint8_t* buf, uint32_t len)
 	return revoked;
 }
 
+// If a string starts with "./", skip the '.', so "./blah" is treated as "/blah"
+static __inline const char* SkipDotSlash(const char* s, size_t* len) {
+	if (*len >= 2 && s[0] == '.' && s[1] == '/') {
+		s++;
+		(*len)--;
+	}
+	return s;
+}
+
+/* Return a pointer to the start of the matching line in md5_data. Takes care of
+   not blindly matching '/setup.exe' with 'blah/setup.exe' or '/setup.exe.mui'. */
+intptr_t GetMd5Entry(char* md5_data, const char* path)
+{
+	size_t path_len = strlen(path);
+	const char* want = SkipDotSlash(path, &path_len);
+	char* line = md5_data;
+
+	while (*line != '\0') {
+		char* eol = strchr(line, '\n');
+		size_t line_len = eol ? (size_t)(eol - line) : strlen(line);
+
+		// Allow for CRLF line endings
+		if (line_len > 0 && line[line_len - 1] == '\r')
+			line_len--;
+
+		// "<32 hex>" + " " + (" " or "*") + path
+		if (line_len > 34) {
+			const char* p = line + 32;
+			if (p[0] == ' ' && (p[1] == ' ' || p[1] == '*')) {
+				size_t entry_len = line_len - 34;
+				const char* entry = SkipDotSlash(p + 2, &entry_len);
+				if (entry_len == path_len && memcmp(entry, want, path_len) == 0)
+					return (intptr_t)line;
+			}
+		}
+
+		if (!eol)
+			break;
+		line = eol + 1;
+	}
+	return 0;
+}
+
 /*
  * Updates the MD5SUMS/md5sum.txt file that some distros (Ubuntu, Mint...)
  * use to validate the media. Because we may alter some of the validated files
@@ -2489,7 +2532,7 @@ void UpdateMD5Sum(const char* dest_dir, const char* md5sum_name)
 	uint32_t i, j, size, md5_size, new_size;
 	uint8_t sum[MD5_HASHSIZE];
 	char md5_path[64], path1[64], path2[64], bootloader_name[32];
-	char *md5_data = NULL, *new_data = NULL, *str_pos, *d, *s, *p;
+	char *md5_data = NULL, *new_data = NULL, *d, *s, *p;
 
 	if (!img_report.has_md5sum && !validate_md5sum)
 		return;
@@ -2504,8 +2547,8 @@ void UpdateMD5Sum(const char* dest_dir, const char* md5sum_name)
 			if (modified_files.String[i][j] == '\\')
 				modified_files.String[i][j] = '/';
 		}
-		str_pos = strstr(md5_data, &modified_files.String[i][2]);
-		if (str_pos == NULL)
+		pos = GetMd5Entry(md5_data, &modified_files.String[i][2]);
+		if (pos == 0)
 			// File is not listed in md5 sums
 			continue;
 		if (display_header) {
@@ -2513,10 +2556,8 @@ void UpdateMD5Sum(const char* dest_dir, const char* md5sum_name)
 			display_header = FALSE;
 		}
 		uprintf("● %s", &modified_files.String[i][2]);
-		pos = str_pos - md5_data;
+		pos -= (intptr_t)md5_data;
 		HashFile(HASH_MD5, modified_files.String[i], sum);
-		while ((pos > 0) && (md5_data[pos - 1] != '\n'))
-			pos--;
 		// The line must start with 32 hex characters that we can overwrite
 		for (j = 0; (j < 2 * MD5_HASHSIZE) && (pos + j < md5_size) && IS_HEXASCII(md5_data[pos + j]); j++);
 		if (j < 2 * MD5_HASHSIZE) {
