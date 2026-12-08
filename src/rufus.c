@@ -100,7 +100,7 @@ extern uint8_t* grub2_buf;
 extern uint32_t grub2_len;
 extern uint8_t* syslinux_ldlinux_buf[2];
 extern uint32_t syslinux_ldlinux_len[2];
-extern char* szStatusMessage;
+extern char *szStatusMessage, target_volume[64];
 extern const char* old_c32_name[NB_OLD_C32];
 extern const char* cert_name[3];
 extern const char* FileSystemLabel[FS_MAX];
@@ -1523,6 +1523,7 @@ static DWORD WINAPI BootCheckThread(LPVOID param)
 	selection_dialog_options_t selection = { 0 };
 
 	syslinux_ldlinux_len[0] = 0; syslinux_ldlinux_len[1] = 0;
+	target_volume[0] = '\0';
 	safe_free(grub2_buf);
 	safe_free(syslinux_ldlinux_buf[0]);
 	safe_free(syslinux_ldlinux_buf[1]);
