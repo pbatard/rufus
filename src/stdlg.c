@@ -108,6 +108,31 @@ void SetDialogFocus(HWND hDlg, HWND hCtrl)
 }
 
 /*
+ * Return the token of the user owning the shell (i.e. the interactive user),
+ * or NULL on error. This matters when Rufus was elevated using the credentials
+ * of a different administrative account (UAC "over-the-shoulder" elevation),
+ * in which case the known folders of the current process point to the admin's
+ * profile rather than the one of the user actually sitting at the desktop.
+ * The returned handle must be closed with CloseHandle().
+ */
+static HANDLE GetShellUserToken(void)
+{
+	DWORD pid = 0;
+	HANDLE hProcess, hToken = NULL;
+	HWND hShell = GetShellWindow();
+
+	if ((hShell == NULL) || (GetWindowThreadProcessId(hShell, &pid) == 0) || (pid == 0))
+		return NULL;
+	hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+	if (hProcess == NULL)
+		return NULL;
+	if (!OpenProcessToken(hProcess, TOKEN_QUERY | TOKEN_IMPERSONATE | TOKEN_DUPLICATE, &hToken))
+		hToken = NULL;
+	CloseHandle(hProcess);
+	return hToken;
+}
+
+/*
  * Return the UTF8 path of a file selected through a load or save dialog
  * All string parameters are UTF-8
  * IMPORTANT NOTE: Remember that you need to call CoInitializeEx() for
@@ -124,6 +149,7 @@ char* FileDialog(BOOL save, char* path, const ext_t* ext, UINT* selected_ext)
 	COMDLG_FILTERSPEC* filter_spec = NULL;
 	wchar_t *wpath = NULL, *wfilename = NULL, *wext = NULL;
 	IShellItem *si_path = NULL;	// Automatically freed
+	HANDLE hToken = NULL;
 
 	if ((ext == NULL) || (ext->count == 0) || (ext->extension == NULL) || (ext->description == NULL))
 		return NULL;
@@ -160,7 +186,14 @@ char* FileDialog(BOOL save, char* path, const ext_t* ext, UINT* selected_ext)
 		// Try to use the "Downloads" folder as the initial default directory
 		const GUID download_dir_guid =
 			{ 0x374de290, 0x123f, 0x4565, { 0x91, 0x64, 0x39, 0xc4, 0x92, 0x5e, 0x46, 0x7b } };
-		hr = SHGetKnownFolderPath(&download_dir_guid, 0, 0, &wpath);
+		// Use the Downloads folder of the interactive user, which may differ from
+		// the one of the account Rufus was elevated with. Fall back to the latter.
+		hToken = GetShellUserToken();
+		hr = SHGetKnownFolderPath(&download_dir_guid, 0, hToken, &wpath);
+		if (FAILED(hr) && (hToken != NULL))
+			hr = SHGetKnownFolderPath(&download_dir_guid, 0, NULL, &wpath);
+		if (hToken != NULL)
+			CloseHandle(hToken);
 		if (SUCCEEDED(hr)) {
 			hr = SHCreateItemFromParsingName(wpath, NULL, &IID_IShellItem, (LPVOID)&si_path);
 			if (SUCCEEDED(hr)) {
