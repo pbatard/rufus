@@ -55,3 +55,12 @@ Log
 ```
 <FULL LOG>
 ```
+
+AI usage statement
+------------------
+- [ ] I declare to take responsibility for this report
+- Check **one** of the following:
+  - [ ] I certify that no AI/LLM tooling was used in the generation of this report
+  - [ ] AI/LLM tooling was used, and:
+    - [ ] I certify to have read [Rufus AI policy](https://github.com/pbatard/rufus/wiki/AI-Policy.md)
+    - [ ] I certify all AI/LLM models used for research and coding are mentioned in an Assisted-by trailer
