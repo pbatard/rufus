@@ -124,6 +124,7 @@ static const char* kolibri_name = "kolibri.img";
 static const char* autorun_name = "autorun.inf";
 static const char* manjaro_marker = ".miso";
 static const char* pop_os_name = "pop-os";
+static const char* allow_overwrite_path[] = { "/[boot]/0-boot-noemul.img" };
 static const char* stupid_antivirus = "  NOTE: This is usually caused by a poorly designed security solution. "
 	"See https://bit.ly/40qDtyF.\r\n  This file will be skipped for now, but you should really "
 	"look into using a *SMARTER* antivirus solution.";
@@ -728,12 +729,22 @@ static int udf_extract_files(udf_t *p_udf, udf_dirent_t *p_udf_dirent, const cha
 				FILE_SHARE_READ, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, file_length);
 			if (file_handle == INVALID_HANDLE_VALUE) {
 				err = GetLastError();
-				uprintf("  Unable to create file: %s", WindowsErrorString());
-				if (((err == ERROR_ACCESS_DENIED) || (err == ERROR_INVALID_HANDLE)) &&
-					(safe_strcmp(&psz_sanpath[3], autorun_name) == 0))
-					uprintf(stupid_antivirus);
-				else
-					goto out;
+				// Special cases where we allow overwrite
+				for (j = 0; err == ERROR_FILE_EXISTS && j < ARRAYSIZE(allow_overwrite_path); j++) {
+					if (safe_stricmp(&psz_fullpath[2], allow_overwrite_path[j]) == 0) {
+						file_handle = CreatePreallocatedFile(psz_sanpath, GENERIC_READ | GENERIC_WRITE,
+							FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, file_length);
+						break;
+					}
+				}
+				if (file_handle == INVALID_HANDLE_VALUE) {
+					uprintf("  Unable to create file: %s", WindowsErrorString());
+					if (((err == ERROR_ACCESS_DENIED) || (err == ERROR_INVALID_HANDLE)) &&
+						(safe_strcmp(&psz_sanpath[3], autorun_name) == 0))
+						uprintf(stupid_antivirus);
+					else
+						goto out;
+				}
 			} else {
 				if (fd_md5sum != NULL)
 					hash_init[HASH_MD5](&ctx);
@@ -1013,12 +1024,22 @@ static int iso_extract_files(iso9660_t* p_iso, const char *psz_path)
 				}
 				if (file_handle == INVALID_HANDLE_VALUE) {
 					err = GetLastError();
-					uprintf("  Unable to create file: %s", WindowsErrorString());
-					if (((err == ERROR_ACCESS_DENIED) || (err == ERROR_INVALID_HANDLE)) &&
-						(safe_strcmp(&psz_sanpath[3], autorun_name) == 0))
-						uprintf(stupid_antivirus);
-					else
-						goto out;
+					// Special cases where we allow overwrite
+					for (j = 0; err == ERROR_FILE_EXISTS && j < ARRAYSIZE(allow_overwrite_path); j++) {
+						if (safe_stricmp(&psz_fullpath[2], allow_overwrite_path[j]) == 0) {
+							file_handle = CreatePreallocatedFile(psz_sanpath, GENERIC_READ | GENERIC_WRITE,
+								FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, file_length);
+							break;
+						}
+					}
+					if (file_handle == INVALID_HANDLE_VALUE) {
+						uprintf("  Unable to create file: %s", WindowsErrorString());
+						if (((err == ERROR_ACCESS_DENIED) || (err == ERROR_INVALID_HANDLE)) &&
+							(safe_strcmp(&psz_sanpath[3], autorun_name) == 0))
+							uprintf(stupid_antivirus);
+						else
+							goto out;
+					}
 				} else if (is_symlink) {
 					// Create a text file that contains the target link
 					ISO_BLOCKING(r = WriteFileWithRetry(file_handle, p_statbuf->rr.psz_symlink,
