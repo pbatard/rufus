@@ -2685,7 +2685,7 @@ BOOL IsMsDevDrive(DWORD DriveIndex)
 	HANDLE hLogical = INVALID_HANDLE_VALUE;
 	FILE_FS_PERSISTENT_VOLUME_INFORMATION data = { 0 };
 
-	hLogical = GetLogicalHandle(DriveIndex, 0, FALSE, FALSE, FALSE);
+	hLogical = GetLogicalHandle(DriveIndex, 0, FALSE, FALSE, TRUE);
 	if (hLogical == INVALID_HANDLE_VALUE)
 		goto out;
 
