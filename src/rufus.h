@@ -942,7 +942,7 @@ extern uint16_t GetPeArch(uint8_t* buf, uint32_t buf_len);
 extern uint8_t* GetPeSection(uint8_t* buf, uint32_t buf_len, const char* name, uint32_t* len);
 extern uint8_t* GetPeSignatureData(uint8_t* buf, uint32_t buf_len);
 extern uint8_t* RvaToPhysical(uint8_t* buf, uint32_t buf_len, uint32_t rva);
-extern uint32_t FindResourceRva(const wchar_t* name, uint8_t* root, uint8_t* dir, uint32_t* len);
+extern uint32_t FindResourceRva(uint8_t* buf, uint32_t buf_len, const wchar_t* name, uint8_t* root, uint8_t* dir, uint32_t* len);
 extern DWORD ListDirectoryContent(StrArray* arr, char* dir, uint8_t type);
 extern BOOL TakeOwnership(LPCSTR lpszOwnFile);
 extern enum ArchType MachineToArch(WORD machine);

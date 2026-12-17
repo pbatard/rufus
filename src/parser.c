@@ -1842,7 +1842,7 @@ uint8_t* RvaToPhysical(uint8_t* buf, uint32_t buf_len, uint32_t rva)
 // Using the MS APIs to poke the resources of the EFI bootloaders is simply TOO. DAMN. SLOW.
 // So, to QUICKLY access the resources we need, we reivent Microsoft's sub-optimal resource parser.
 static BOOL FoundResourceRva = FALSE;
-uint32_t FindResourceRva(const wchar_t* name, uint8_t* root, uint8_t* dir, uint32_t* len)
+uint32_t FindResourceRva(uint8_t* buf, uint32_t buf_len, const wchar_t* name, uint8_t* root, uint8_t* dir, uint32_t* len)
 {
 	uint32_t i, rva;
 	IMAGE_RESOURCE_DIRECTORY* _dir = (IMAGE_RESOURCE_DIRECTORY*)dir;
@@ -1850,7 +1850,7 @@ uint32_t FindResourceRva(const wchar_t* name, uint8_t* root, uint8_t* dir, uint3
 	IMAGE_RESOURCE_DIR_STRING_U* dir_string;
 	IMAGE_RESOURCE_DATA_ENTRY* data_entry;
 
-	if (root == NULL || dir == NULL || name == NULL)
+	if (buf == NULL || buf_len == 0 || root == NULL || dir == NULL || name == NULL)
 		return 0;
 
 	// Initial invocation should always start at the root
@@ -1865,8 +1865,12 @@ uint32_t FindResourceRva(const wchar_t* name, uint8_t* root, uint8_t* dir, uint3
 				continue;
 			FoundResourceRva = TRUE;
 		}
-		if (dir_entry[i].OffsetToData & IMAGE_RESOURCE_DATA_IS_DIRECTORY) {
-			rva = FindResourceRva(name, root, &root[dir_entry[i].OffsetToDirectory], len);
+		if (dir_entry[i].DataIsDirectory) {
+			uint32_t offset = dir_entry[i].OffsetToDirectory;
+			if (offset == 0 || &root[offset] < buf ||
+				&root[offset + sizeof(IMAGE_RESOURCE_DIRECTORY_ENTRY)] > &buf[buf_len])
+				return 0;
+			rva = FindResourceRva(buf, buf_len, name, root, &root[offset], len);
 			if (rva != 0)
 				return rva;
 		} else if (FoundResourceRva) {

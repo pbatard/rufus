@@ -1848,8 +1848,11 @@ BOOL PE256Buffer(uint8_t* buf, uint32_t len, uint8_t* hash)
 
 	/* Hash the relevant PE data */
 	sha256_init(&hash_ctx);
-	for (i = 0; i < regs->num; i++)
+	for (i = 0; i < regs->num; i++) {
+		if (regs->reg[i].data < buf || &regs->reg[i].data[regs->reg[i].size] > &buf[len])
+			goto out;
 		sha256_write(&hash_ctx, regs->reg[i].data, regs->reg[i].size);
+	}
 	sha256_final(&hash_ctx);
 
 	memcpy(hash, hash_ctx.buf, SHA256_HASHSIZE);
@@ -2319,7 +2322,7 @@ static BOOL IsRevokedBySvn(uint8_t* buf, uint32_t len)
 		}
 
 		root = RvaToPhysical(buf, len, img_data_dir.VirtualAddress);
-		rsrc_rva = FindResourceRva(rsrc_name, root, root, &rsrc_len);
+		rsrc_rva = FindResourceRva(buf, len, rsrc_name, root, root, &rsrc_len);
 		safe_free(rsrc_name);
 		if (rsrc_rva != 0) {
 			if (rsrc_len == sizeof(uint32_t)) {
