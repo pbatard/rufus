@@ -1446,6 +1446,44 @@ out:
  *   Unlock the volume.
  *   Close the volume handle.
  */
+static BOOL CopyDirectoryTree(const char* source, const char* destination)
+{
+	char source_path[MAX_PATH], destination_path[MAX_PATH], *name;
+	WIN32_FIND_DATAA find_data;
+	HANDLE find_handle;
+	BOOL ret = TRUE;
+
+	if ((source == NULL) || (destination == NULL))
+		return FALSE;
+	static_sprintf(source_path, "%s\\*", source);
+	find_handle = FindFirstFileA(source_path, &find_data);
+	if (find_handle == INVALID_HANDLE_VALUE)
+		return FALSE;
+	do {
+		name = find_data.cFileName;
+		if ((strcmp(name, ".") == 0) || (strcmp(name, "..") == 0))
+			continue;
+		static_sprintf(source_path, "%s\\%s", source, name);
+		static_sprintf(destination_path, "%s\\%s", destination, name);
+		if (find_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+			if (!CreateDirectoryA(destination_path, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) {
+				ret = FALSE;
+				break;
+			}
+			if (!CopyDirectoryTree(source_path, destination_path)) {
+				ret = FALSE;
+				break;
+			}
+		} else if (!CopyFileA(source_path, destination_path, FALSE)) {
+			uprintf("Could not copy '%s' to '%s': %s", source_path, destination_path, WindowsErrorString());
+			ret = FALSE;
+			break;
+		}
+	} while (FindNextFileA(find_handle, &find_data));
+	FindClose(find_handle);
+	return ret;
+}
+
 DWORD WINAPI FormatThread(void* param)
 {
 	int i, r;
@@ -1466,9 +1504,34 @@ DWORD WINAPI FormatThread(void* param)
 	char efi_dst[] = "?:\\efi\\boot\\bootx64.efi";
 	char kolibri_dst[] = "?:\\MTLD_F32";
 	char grub4dos_dst[] = "?:\\grldr";
+	char esp_name[MAX_PATH] = "?:\\";
 
 	windows_to_go = (image_options & IMOP_WINTOGO) && (boot_type == BT_IMAGE) && HAS_WINTOGO(img_report) &&
 		(ComboBox_GetCurItemData(hImageOption) == IMOP_WIN_TO_GO);
+	if ((boot_type == BT_IMAGE) && !windows_to_go && HAS_WINDOWS(img_report) && HAS_WININST(img_report)) {
+		partition_type = PARTITION_STYLE_GPT;
+		target_type = TT_UEFI;
+		fs_type = FS_NTFS;
+		img_report.windows_installer = TRUE;
+	}
+	if (img_report.windows_installer) {
+		if (SelectedDrive.DiskSize < MIN_WRITE_DRIVE_SIZE) {
+			ErrorStatus = RUFUS_ERROR(ERROR_INSUFFICIENT_SPACE);
+			uprintf("Selected drive is below the required 16,000,000,000-byte minimum");
+			goto out;
+		}
+		if (!HAS_BOOTMGR_EFI(img_report) || !img_report.windows_installer_boot_wim_found ||
+			(img_report.windows_installer_fat_payload == 0)) {
+			ErrorStatus = RUFUS_ERROR(APPERR(ERROR_ISO_SCAN));
+			uprintf("Unsupported Windows installer: missing EFI boot payload or boot configuration");
+			goto out;
+		}
+		if (img_report.windows_installer_fat_too_large) {
+			ErrorStatus = RUFUS_ERROR(ERROR_INSUFFICIENT_SPACE);
+			uprintf("Unsupported Windows installer: a required FAT32 file is 4 GiB or larger");
+			goto out;
+		}
+	}
 	large_drive = (SelectedDrive.DiskSize > (1 * TB));
 	if (large_drive)
 		uprintf("Notice: Large drive detected (may produce short writes)");
@@ -1477,14 +1540,18 @@ DWORD WINAPI FormatThread(void* param)
 	extra_partitions = 0;
 	if ((boot_type == BT_IMAGE) && !write_as_image && HAS_PERSISTENCE(img_report) && persistence_size)
 		extra_partitions |= XP_PERSISTENCE;
+	if (img_report.windows_installer)
+		extra_partitions |= XP_WINDOWS_INSTALLER | XP_ESP;
 	// According to Microsoft, every GPT disk (we RUN Windows from) must have an MSR due to not having hidden sectors
 	// https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/windows-and-gpt-faq#disks-that-require-an-msr
 	if ((windows_to_go) && (target_type == TT_UEFI) && (partition_type == PARTITION_STYLE_GPT))
 		extra_partitions |= XP_ESP | XP_MSR;
 	// If we have a bootable image with UEFI bootloaders and the target file system is NTFS or exFAT
 	// or the UEFI:NTFS option is selected, we add the UEFI:NTFS partition...
-	else if ((((boot_type == BT_IMAGE) && IS_EFI_BOOTABLE(img_report)) && ((fs_type == FS_NTFS) || (fs_type == FS_EXFAT))) ||
-			 (boot_type == BT_UEFI_NTFS)) {
+	else if (!img_report.windows_installer &&
+		((((boot_type == BT_IMAGE) && IS_EFI_BOOTABLE(img_report)) &&
+		  ((fs_type == FS_NTFS) || (fs_type == FS_EXFAT))) ||
+		 (boot_type == BT_UEFI_NTFS))) {
 		extra_partitions |= XP_UEFI_NTFS;
 		// ...but only if we're not dealing with a Windows image in installer mode with target
 		//  system set to BIOS and without dual BIOS+UEFI boot enabled.
@@ -1818,6 +1885,17 @@ try_clear:
 		goto out;
 	}
 
+	if (extra_partitions & XP_WINDOWS_INSTALLER) {
+		uprintf("Formatting secondary FAT32 boot partition...");
+		if (!FormatPartition(DriveIndex, SelectedDrive.Partition[partition_index[PI_ESP]].Offset,
+			0, FS_FAT32, "EFI", FP_FORCE | (IsChecked(IDC_QUICK_FORMAT) ? FP_QUICK : 0))) {
+			if (!IS_ERROR(ErrorStatus))
+				ErrorStatus = RUFUS_ERROR(ERROR_WRITE_FAULT);
+			uprintf("Could not format secondary FAT32 boot partition");
+			goto out;
+		}
+	}
+
 	if (must_unlock_physical) {
 		// Get RW access back to the physical drive...
 		hPhysicalDrive = GetPhysicalHandle(DriveIndex, actual_lock_drive, TRUE, !actual_lock_drive);
@@ -1969,6 +2047,56 @@ try_clear:
 						ErrorStatus = RUFUS_ERROR(APPERR(ERROR_ISO_EXTRACT));
 					goto out;
 				}
+				if (img_report.windows_installer) {
+					char source[MAX_PATH], destination[MAX_PATH];
+					volume_name = AltMountVolume(DriveIndex,
+						SelectedDrive.Partition[partition_index[PI_ESP]].Offset, FALSE);
+					if (volume_name == NULL) {
+						ErrorStatus = RUFUS_ERROR(APPERR(ERROR_CANT_MOUNT_VOLUME));
+						goto out;
+					}
+					esp_name[0] = volume_name[0];
+					esp_name[2] = '\\';
+					esp_name[3] = 0;
+
+					static_sprintf(source, "%s\\EFI", drive_name);
+					static_sprintf(destination, "%sEFI", esp_name);
+					if (!CreateDirectoryA(destination, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) {
+						uprintf("Could not create EFI boot directory");
+						ErrorStatus = RUFUS_ERROR(APPERR(ERROR_CANNOT_COPY));
+						goto out;
+					}
+					if (!CopyDirectoryTree(source, destination)) {
+						ErrorStatus = RUFUS_ERROR(APPERR(ERROR_CANNOT_COPY));
+						goto out;
+					}
+
+					static_sprintf(source, "%s\\boot", drive_name);
+					static_sprintf(destination, "%sboot", esp_name);
+					if (PathFileExistsA(source)) {
+						if (!CreateDirectoryA(destination, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) {
+							ErrorStatus = RUFUS_ERROR(APPERR(ERROR_CANNOT_COPY));
+							goto out;
+						}
+						if (!CopyDirectoryTree(source, destination)) {
+							ErrorStatus = RUFUS_ERROR(APPERR(ERROR_CANNOT_COPY));
+							goto out;
+						}
+					}
+
+					static_sprintf(source, "%s\\sources\\boot.wim", drive_name);
+					static_sprintf(destination, "%ssources", esp_name);
+					if (!CreateDirectoryA(destination, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) {
+						ErrorStatus = RUFUS_ERROR(APPERR(ERROR_CANNOT_COPY));
+						goto out;
+					}
+					static_sprintf(destination, "%ssources\\boot.wim", esp_name);
+					if (!CopyFileA(source, destination, FALSE)) {
+						uprintf("Could not copy boot.wim to FAT32 partition: %s", WindowsErrorString());
+						ErrorStatus = RUFUS_ERROR(APPERR(ERROR_CANNOT_COPY));
+						goto out;
+					}
+				}
 				if (HAS_KOLIBRIOS(img_report)) {
 					kolibri_dst[0] = drive_name[0];
 					uprintf("Installing: %s (KolibriOS loader)", kolibri_dst);
@@ -2003,6 +2131,16 @@ try_clear:
 				if (unattend_xml_path != NULL) {
 					if (!ApplyWindowsCustomization(drive_name[0], unattend_xml_flags))
 						ErrorStatus = RUFUS_ERROR(APPERR(ERROR_CANT_PATCH));
+				}
+				if (img_report.windows_installer) {
+					char source[MAX_PATH], destination[MAX_PATH];
+					static_sprintf(source, "%s\\sources\\boot.wim", drive_name);
+					static_sprintf(destination, "%ssources\\boot.wim", esp_name);
+					if (!CopyFileA(source, destination, FALSE)) {
+						uprintf("Could not refresh customized boot.wim on FAT32 partition: %s", WindowsErrorString());
+						ErrorStatus = RUFUS_ERROR(APPERR(ERROR_CANNOT_COPY));
+						goto out;
+					}
 				}
 			}
 		}

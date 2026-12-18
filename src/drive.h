@@ -37,6 +37,7 @@
 #define XP_UEFI_NTFS                        0x04
 #define XP_COMPAT                           0x08
 #define XP_PERSISTENCE                      0x10
+#define XP_WINDOWS_INSTALLER                0x20
 
 #define PI_MAIN                             0
 #define PI_ESP                              1

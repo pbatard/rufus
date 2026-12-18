@@ -2335,6 +2335,13 @@ BOOL CreatePartition(HANDLE hDrive, int partition_style, int file_system, BOOL m
 	LONGLONG esp_size = 260 * MB, main_size;
 	LONGLONG ClusterSize = (LONGLONG)ComboBox_GetCurItemData(hClusterSize);
 
+	if (extra_partitions & XP_WINDOWS_INSTALLER) {
+		esp_size = CEILING_ALIGN(
+			max(MIN_WINDOWS_INSTALLER_FAT_SIZE,
+				img_report.windows_installer_fat_payload + (img_report.windows_installer_fat_payload / 10) + (64 * MB)),
+			SelectedDrive.SectorSize);
+	}
+
 	PrintInfoDebug(0, MSG_238, PartitionTypeName[partition_style]);
 
 	if (ClusterSize == 0)
@@ -2378,7 +2385,7 @@ BOOL CreatePartition(HANDLE hDrive, int partition_style, int file_system, BOOL m
 	// is only achievable if we can mount more than one partition at once, which means
 	// either fixed drive or Windows 10 1703 or later.
 	if (((SelectedDrive.MediaType == FixedMedia) || (WindowsVersion.BuildNumber > 15000)) &&
-		(extra_partitions & XP_ESP)) {
+		(extra_partitions & XP_ESP) && !(extra_partitions & XP_WINDOWS_INSTALLER)) {
 		assert(partition_style == PARTITION_STYLE_GPT);
 		partition_index[PI_ESP] = pi;
 		wcscpy(SelectedDrive.Partition[pi].Name, L"EFI System Partition");
@@ -2452,7 +2459,10 @@ BOOL CreatePartition(HANDLE hDrive, int partition_style, int file_system, BOOL m
 
 	// With the above, compute the main partition size (which we align to a track)
 	main_size = last_offset - SelectedDrive.Partition[mi].Offset;
-	assert(main_size > 0);
+	if (main_size <= 0) {
+		uprintf("Error: Not enough usable disk space for the NTFS and FAT32 partitions");
+		return FALSE;
+	}
 	if (write_as_esp)
 		main_size = min(main_size, MAX_ISO_TO_ESP_SIZE);
 	SelectedDrive.Partition[mi].Size = FLOOR_ALIGN(main_size, bytes_per_track);

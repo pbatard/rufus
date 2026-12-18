@@ -69,7 +69,9 @@
 #define DRIVE_ACCESS_RETRIES        150			// How many times we should retry
 #define DRIVE_INDEX_MIN             0x00000080
 #define DRIVE_INDEX_MAX             0x000000C0
-#define MIN_DRIVE_SIZE              (8 * MB)	// Minimum size a drive must have, to be formattable
+#define MIN_DRIVE_SIZE              (8 * MB)	// Minimum size a drive must have to be listed or read
+#define MIN_WRITE_DRIVE_SIZE        (16000000000ULL)	// 16,000,000,000 bytes (decimal 16 GB)
+#define MIN_WINDOWS_INSTALLER_FAT_SIZE (1 * GB)
 #define MIN_EXTRA_PART_SIZE         (1 * MB)	// Minimum size of the extra partition, in bytes
 #define MIN_EXT_SIZE                (256 * MB)	// Minimum size we allow for ext formatting
 #define MAX_DRIVES                  (DRIVE_INDEX_MAX - DRIVE_INDEX_MIN)
@@ -439,6 +441,10 @@ typedef struct {
 	char efi_img_path[128];				// path to an efi.img file
 	uint64_t image_size;
 	uint64_t projected_size;
+	uint64_t windows_installer_fat_payload;
+	BOOLEAN windows_installer;
+	BOOLEAN windows_installer_fat_too_large;
+	BOOLEAN windows_installer_boot_wim_found;
 	int64_t mismatch_size;
 	uint32_t wininst_version;
 	BOOLEAN is_iso;
