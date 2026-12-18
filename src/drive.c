@@ -2709,7 +2709,7 @@ out:
  * string GUIDs that match the GPT Disk GUID of the drive to filter out, as
  * reported by Rufus, such as "{F333EC2E-25C9-488D-A7FC-9147C2367623}".
  */
-BOOL IsFilteredDrive(DWORD DriveIndex)
+BOOL IsFilteredDrive(DWORD DriveIndex, BOOL is_ms_vhd)
 {
 	char setting_name[32];
 	DWORD i, size = 0;
@@ -2717,6 +2717,7 @@ BOOL IsFilteredDrive(DWORD DriveIndex)
 	HANDLE hPhysical = INVALID_HANDLE_VALUE;
 	BYTE layout[4096] = { 0 };
 	PDRIVE_LAYOUT_INFORMATION_EX DriveLayout = (PDRIVE_LAYOUT_INFORMATION_EX)(void*)layout;
+	PPARTITION_INFORMATION_EX part = DriveLayout->PartitionEntry;
 	GUID DiskGuid;
 
 	hPhysical = GetPhysicalHandle(DriveIndex, FALSE, FALSE, TRUE);
@@ -2724,12 +2725,25 @@ BOOL IsFilteredDrive(DWORD DriveIndex)
 		goto out;
 
 	r = DeviceIoControl(hPhysical, IOCTL_DISK_GET_DRIVE_LAYOUT_EX, NULL, 0, layout, sizeof(layout), &size, NULL);
-	if (!r || size <= 0)
+	if (!r || size < offsetof(DRIVE_LAYOUT_INFORMATION_EX, PartitionEntry))
 		goto out;
 
 	// Only works for GPT drives
 	if (DriveLayout->PartitionStyle != PARTITION_STYLE_GPT)
 		goto out;
+	// Fall back to the original Dev Drive layout check if Windows lost the flag (#3094).
+	if (is_ms_vhd && DriveLayout->PartitionCount == 2 &&
+		size >= offsetof(DRIVE_LAYOUT_INFORMATION_EX, PartitionEntry) + 2 * sizeof(*part) &&
+		CompareGUID(&part[0].Gpt.PartitionType, &PARTITION_MICROSOFT_RESERVED) &&
+		part[0].PartitionLength.QuadPart > 0 && part[0].PartitionLength.QuadPart <= 16 * MB &&
+		CompareGUID(&part[1].Gpt.PartitionType, &PARTITION_MICROSOFT_DATA) &&
+		part[1].PartitionLength.QuadPart >= 50 * GB &&
+		strcmp(GetFsName(hPhysical, part[1].StartingOffset), "ReFS") == 0) {
+		uprintf("Device eliminated because it matches the layout of a Microsoft Dev Drive");
+		ret = TRUE;
+		goto out;
+	}
+
 	for (i = 1; i <= MAX_IGNORE_USB; i++) {
 		static_sprintf(setting_name, "IgnoreDisk%02d", i);
 		DiskGuid = StringToGuid(ReadSettingStr(setting_name));
