@@ -1497,7 +1497,7 @@ DWORD WINAPI FormatThread(void* param)
 	HANDLE hLogicalVolume = INVALID_HANDLE_VALUE;
 	SYSTEMTIME lt;
 	uint8_t *buffer = NULL, extra_partitions = 0;
-	char *bb_msg, *volume_name = NULL;
+	char *bb_msg, *volume_name = NULL, *esp_volume = NULL;
 	char drive_name[] = "?:\\";
 	char drive_letters[27], fs_name[32], label[UTF16_TO_UTF8_SIZE(MAX_LABEL_SIZE)];
 	char path[MAX_PATH], *userdir;
@@ -2031,13 +2031,13 @@ try_clear:
 				}
 				if (img_report.windows_installer) {
 					char source[MAX_PATH], destination[MAX_PATH];
-					volume_name = AltMountVolume(DriveIndex,
+					esp_volume = AltMountVolume(DriveIndex,
 						SelectedDrive.Partition[partition_index[PI_ESP]].Offset, FALSE);
-					if (volume_name == NULL) {
+					if (esp_volume == NULL) {
 						ErrorStatus = RUFUS_ERROR(APPERR(ERROR_CANT_MOUNT_VOLUME));
 						goto out;
 					}
-					esp_name[0] = volume_name[0];
+					esp_name[0] = esp_volume[0];
 					esp_name[2] = '\\';
 					esp_name[3] = 0;
 
@@ -2158,6 +2158,8 @@ try_clear:
 	}
 
 out:
+	if (esp_volume != NULL)
+		AltUnmountVolume(esp_volume, TRUE);
 	if ((write_as_esp || write_as_ext) && volume_name != NULL)
 		AltUnmountVolume(volume_name, TRUE);
 	else
