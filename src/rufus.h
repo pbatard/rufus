@@ -440,7 +440,7 @@ typedef struct {
 	char efi_img_path[128];				// path to an efi.img file
 	uint64_t image_size;
 	uint64_t projected_size;
-	BOOLEAN windows_installer;
+	BOOLEAN secured_core;
 	int64_t mismatch_size;
 	uint32_t wininst_version;
 	BOOLEAN is_iso;
@@ -1036,6 +1036,5 @@ out:
 #define ERROR_CANT_MOUNT_VOLUME        0x120C
 #define ERROR_BAD_SIGNATURE            0x120D
 #define ERROR_CANT_DOWNLOAD            0x120E
-#define ERROR_INSUFFICIENT_SPACE       0x120F
 
 #define RUFUS_ERROR(err)               (ERROR_SEVERITY_ERROR | FAC(FACILITY_STORAGE) | (err))

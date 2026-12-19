@@ -2378,7 +2378,7 @@ BOOL CreatePartition(HANDLE hDrive, int partition_style, int file_system, BOOL m
 	// is only achievable if we can mount more than one partition at once, which means
 	// either fixed drive or Windows 10 1703 or later.
 	if (((SelectedDrive.MediaType == FixedMedia) || (WindowsVersion.BuildNumber > 15000)) &&
-		(extra_partitions & XP_ESP) && !(extra_partitions & XP_WINDOWS_INSTALLER)) {
+		(extra_partitions & XP_ESP) && !(extra_partitions & XP_SECURED_CORE)) {
 		assert(partition_style == PARTITION_STYLE_GPT);
 		partition_index[PI_ESP] = pi;
 		wcscpy(SelectedDrive.Partition[pi].Name, L"EFI System Partition");

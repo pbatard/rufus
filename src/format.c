@@ -1512,7 +1512,7 @@ DWORD WINAPI FormatThread(void* param)
 		partition_type = PARTITION_STYLE_GPT;
 		target_type = TT_UEFI;
 		fs_type = FS_NTFS;
-		img_report.windows_installer = TRUE;
+		img_report.secured_core = TRUE;
 	}
 	large_drive = (SelectedDrive.DiskSize > (1 * TB));
 	if (large_drive)
@@ -1522,15 +1522,15 @@ DWORD WINAPI FormatThread(void* param)
 	extra_partitions = 0;
 	if ((boot_type == BT_IMAGE) && !write_as_image && HAS_PERSISTENCE(img_report) && persistence_size)
 		extra_partitions |= XP_PERSISTENCE;
-	if (img_report.windows_installer)
-		extra_partitions |= XP_WINDOWS_INSTALLER | XP_ESP;
+	if (img_report.secured_core)
+		extra_partitions |= XP_SECURED_CORE | XP_ESP;
 	// According to Microsoft, every GPT disk (we RUN Windows from) must have an MSR due to not having hidden sectors
 	// https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/windows-and-gpt-faq#disks-that-require-an-msr
 	if ((windows_to_go) && (target_type != TT_BIOS) && (partition_type == PARTITION_STYLE_GPT))
 		extra_partitions |= XP_ESP | XP_MSR;
 	// If we have a bootable image with UEFI bootloaders and the target file system is NTFS or exFAT
 	// or the UEFI:NTFS option is selected, we add the UEFI:NTFS partition...
-	else if (!img_report.windows_installer &&
+	else if (!img_report.secured_core &&
 		((((boot_type == BT_IMAGE) && IS_EFI_BOOTABLE(img_report)) &&
 		  ((fs_type == FS_NTFS) || (fs_type == FS_EXFAT))) ||
 		 (boot_type == BT_UEFI_NTFS))) {
@@ -1867,7 +1867,7 @@ try_clear:
 		goto out;
 	}
 
-	if (extra_partitions & XP_WINDOWS_INSTALLER) {
+	if (extra_partitions & XP_SECURED_CORE) {
 		uprintf("Formatting secondary FAT32 boot partition...");
 		if (!FormatPartition(DriveIndex, SelectedDrive.Partition[partition_index[PI_ESP]].Offset,
 			0, FS_FAT32, "EFI", FP_FORCE | (IsChecked(IDC_QUICK_FORMAT) ? FP_QUICK : 0))) {
@@ -2029,7 +2029,7 @@ try_clear:
 						ErrorStatus = RUFUS_ERROR(APPERR(ERROR_ISO_EXTRACT));
 					goto out;
 				}
-				if (img_report.windows_installer) {
+				if (img_report.secured_core) {
 					char source[MAX_PATH], destination[MAX_PATH];
 					esp_volume = AltMountVolume(DriveIndex,
 						SelectedDrive.Partition[partition_index[PI_ESP]].Offset, FALSE);
@@ -2114,7 +2114,7 @@ try_clear:
 					if (!ApplyWindowsCustomization(drive_name[0], unattend_xml_flags))
 						ErrorStatus = RUFUS_ERROR(APPERR(ERROR_CANT_PATCH));
 				}
-				if (img_report.windows_installer) {
+				if (img_report.secured_core) {
 					char source[MAX_PATH], destination[MAX_PATH];
 					static_sprintf(source, "%s\\sources\\boot.wim", drive_name);
 					static_sprintf(destination, "%ssources\\boot.wim", esp_name);
