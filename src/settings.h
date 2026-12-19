@@ -59,6 +59,7 @@ extern char* ini_file;
 #define SETTING_PERSISTENT_LOG              "PersistentLog"
 #define SETTING_PREFERRED_SAVE_IMAGE_TYPE   "PreferredSaveImageType"
 #define SETTING_PRESERVE_TIMESTAMPS         "PreserveTimestamps"
+#define SETTING_SECURE_CORE_PREFERRED       "SecureCorePreferred"
 #define SETTING_VERBOSE_UPDATES             "VerboseUpdateCheck"
 #define SETTING_WUE_OPTIONS                 "WindowsUserExperienceOptions"
 

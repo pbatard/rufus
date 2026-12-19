@@ -1517,7 +1517,7 @@ DWORD WINAPI FormatThread(void* param)
 	extra_partitions = 0;
 	if ((boot_type == BT_IMAGE) && !write_as_image && HAS_PERSISTENCE(img_report) && persistence_size)
 		extra_partitions |= XP_PERSISTENCE;
-	if (target_type == TT_SECURECORE)
+	if (target_type == TT_SECUREDCORE)
 		extra_partitions |= XP_SECURED_CORE | XP_ESP;
 	// According to Microsoft, every GPT disk (we RUN Windows from) must have an MSR due to not having hidden sectors
 	// https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/windows-and-gpt-faq#disks-that-require-an-msr
@@ -2022,7 +2022,7 @@ try_clear:
 						ErrorStatus = RUFUS_ERROR(APPERR(ERROR_ISO_EXTRACT));
 					goto out;
 				}
-				if (target_type == TT_SECURECORE) {
+				if (target_type == TT_SECUREDCORE) {
 					char source[MAX_PATH], destination[MAX_PATH];
 					esp_volume = AltMountVolume(DriveIndex,
 						SelectedDrive.Partition[partition_index[PI_ESP]].Offset, FALSE);
@@ -2107,7 +2107,7 @@ try_clear:
 					if (!ApplyWindowsCustomization(drive_name[0], unattend_xml_flags))
 						ErrorStatus = RUFUS_ERROR(APPERR(ERROR_CANT_PATCH));
 				}
-				if (target_type == TT_SECURECORE) {
+				if (target_type == TT_SECUREDCORE) {
 					char source[MAX_PATH], destination[MAX_PATH];
 					static_sprintf(source, "%s\\sources\\boot.wim", drive_name);
 					static_sprintf(destination, "%ssources\\boot.wim", esp_name);

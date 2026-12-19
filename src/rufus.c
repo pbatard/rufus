@@ -129,6 +129,7 @@ BOOL is_x86_64, use_own_c32[NB_OLD_C32] = { 0 }, mbr_selected_by_user = FALSE, l
 BOOL op_in_progress = TRUE, right_to_left_mode = FALSE, has_uefi_csm = FALSE, its_a_me_mario = FALSE;
 BOOL enable_HDDs = FALSE, enable_VHDs = TRUE, enable_ntfs_compression = FALSE, no_confirmation_on_cancel = FALSE;
 BOOL advanced_mode_device, advanced_mode_format, allow_dual_uefi_bios, detect_fakes, enable_vmdk, force_large_fat32;
+BOOL secure_core_preferred = FALSE;
 BOOL usb_debug, use_fake_units, preserve_timestamps = FALSE, fast_zeroing = FALSE, app_changed_size = FALSE;
 BOOL zero_drive = FALSE, list_non_usb_removable_drives = FALSE, enable_file_indexing, large_drive = FALSE;
 BOOL write_as_image = FALSE, write_as_esp = FALSE, use_vds = FALSE, ignore_boot_marker = FALSE, save_image = FALSE;
@@ -265,6 +266,7 @@ static void SetPartitionSchemeAndTargetSystem(BOOL only_target)
 	//                                   BIOS, UEFI, DUAL
 	BOOL allowed_target_system[3]    = { TRUE, TRUE, FALSE };
 	BOOL is_windows_to_go_selected;
+	int iSecCoreIndex = -1;
 
 	if (!only_target)
 		IGNORE_RETVAL(ComboBox_ResetContent(hPartitionScheme));
@@ -364,14 +366,17 @@ static void SetPartitionSchemeAndTargetSystem(BOOL only_target)
 	if (allowed_target_system[1] && !((partition_type == PARTITION_STYLE_MBR) && (boot_type == BT_IMAGE) && IS_BIOS_BOOTABLE(img_report) && IS_EFI_BOOTABLE(img_report)) ) {
 		IGNORE_RETVAL(ComboBox_SetItemData(hTargetSystem,
 			ComboBox_AddStringU(hTargetSystem, lmprintf(MSG_032)), TT_UEFI));
-		if (!is_windows_to_go_selected)
-			IGNORE_RETVAL(ComboBox_SetItemData(hTargetSystem,
-				ComboBox_AddStringU(hTargetSystem, lmprintf(MSG_375)), TT_SECURECORE));
+		if (!is_windows_to_go_selected) {
+			iSecCoreIndex = ComboBox_AddStringU(hTargetSystem, lmprintf(MSG_375));
+			if (iSecCoreIndex >= 0)
+				IGNORE_RETVAL(ComboBox_SetItemData(hTargetSystem, iSecCoreIndex, TT_SECUREDCORE));
+		}
 	}
 	if (allowed_target_system[2] && ((partition_type != PARTITION_STYLE_GPT) || (boot_type == BT_NON_BOOTABLE)))
 		IGNORE_RETVAL(ComboBox_SetItemData(hTargetSystem,
 			ComboBox_AddStringU(hTargetSystem, lmprintf(MSG_033)), TT_BIOS));
-	IGNORE_RETVAL(ComboBox_SetCurSel(hTargetSystem, 0));
+	IGNORE_RETVAL(ComboBox_SetCurSel(hTargetSystem,
+		(secure_core_preferred && (iSecCoreIndex >= 0)) ? iSecCoreIndex : 0));
 	target_type = (int)ComboBox_GetCurItemData(hTargetSystem);
 	// Can't update a tooltip from a thread, so we send a message instead
 	SendMessage(hMainDialog, UM_UPDATE_CSM_TOOLTIP, 0, 0);
@@ -2702,6 +2707,8 @@ static INT_PTR CALLBACK MainCallback(HWND hDlg, UINT message, WPARAM wParam, LPA
 			boot_type = (int)ComboBox_GetCurItemData(hBootType);
 			partition_type = (int)ComboBox_GetCurItemData(hPartitionScheme);
 			target_type = (int)ComboBox_GetCurItemData(hTargetSystem);
+			secure_core_preferred = (target_type == TT_SECUREDCORE);
+			WriteSettingBool(SETTING_SECURE_CORE_PREFERRED, secure_core_preferred);
 			fs_type = (int)ComboBox_GetCurItemData(hFileSystem);
 			write_as_image = FALSE;
 			write_as_esp = FALSE;
@@ -3700,6 +3707,7 @@ skip_args_processing:
 	// Restore user-saved settings
 	advanced_mode_device = ReadSettingBool(SETTING_ADVANCED_MODE_DEVICE);
 	advanced_mode_format = ReadSettingBool(SETTING_ADVANCED_MODE_FORMAT);
+	secure_core_preferred = ReadSettingBool(SETTING_SECURE_CORE_PREFERRED);
 	preserve_timestamps = ReadSettingBool(SETTING_PRESERVE_TIMESTAMPS);
 	use_fake_units = !ReadSettingBool(SETTING_USE_PROPER_SIZE_UNITS);
 	is_vds_available = IsVdsAvailable(FALSE);
