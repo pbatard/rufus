@@ -331,7 +331,8 @@ enum boot_type {
 
 enum target_type {
 	TT_BIOS = 0,
-	TT_UEFI,
+	TT_UEFI = 1,
+	TT_SECURECORE = 3,
 	TT_MAX
 };
 // For the partition types we'll use Microsoft's PARTITION_STYLE_### constants

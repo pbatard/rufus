@@ -834,7 +834,7 @@ static BOOL WriteMBR(HANDLE hPhysicalDrive)
 		goto windows_mbr;
 
 	// Non bootable or forced UEFI (zeroed MBR)
-	if ((boot_type == BT_NON_BOOTABLE) || (target_type == TT_UEFI)) {
+	if ((boot_type == BT_NON_BOOTABLE) || (target_type != TT_BIOS)) {
 		uprintf(using_msg, "Zeroed");
 		r = write_zero_mbr(fp);
 		goto notify;
@@ -1544,7 +1544,7 @@ DWORD WINAPI FormatThread(void* param)
 		extra_partitions |= XP_WINDOWS_INSTALLER | XP_ESP;
 	// According to Microsoft, every GPT disk (we RUN Windows from) must have an MSR due to not having hidden sectors
 	// https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/windows-and-gpt-faq#disks-that-require-an-msr
-	if ((windows_to_go) && (target_type == TT_UEFI) && (partition_type == PARTITION_STYLE_GPT))
+	if ((windows_to_go) && (target_type != TT_BIOS) && (partition_type == PARTITION_STYLE_GPT))
 		extra_partitions |= XP_ESP | XP_MSR;
 	// If we have a bootable image with UEFI bootloaders and the target file system is NTFS or exFAT
 	// or the UEFI:NTFS option is selected, we add the UEFI:NTFS partition...
@@ -1781,7 +1781,7 @@ try_clear:
 	CHECK_FOR_USER_CANCEL;
 
 	if (!CreatePartition(hPhysicalDrive, partition_type, fs_type, (partition_type == PARTITION_STYLE_MBR)
-		&& (target_type == TT_UEFI), extra_partitions)) {
+		&& (target_type != TT_BIOS), extra_partitions)) {
 		ErrorStatus = (LastWriteError != 0) ? LastWriteError : RUFUS_ERROR(ERROR_PARTITION_FAILURE);
 		goto out;
 	}
@@ -1963,7 +1963,7 @@ try_clear:
 	if (boot_type != BT_NON_BOOTABLE) {
 		if (boot_type == BT_UEFI_NTFS) {
 			// All good
-		} else if (target_type == TT_UEFI) {
+		} else if (target_type != TT_BIOS) {
 			// For once, no need to do anything - just check our sanity
 			if_assert_fails((boot_type == BT_IMAGE) && IS_EFI_BOOTABLE(img_report) && (fs_type <= FS_NTFS)) {
 				ErrorStatus = RUFUS_ERROR(ERROR_INSTALL_FAILURE);
@@ -2106,7 +2106,7 @@ try_clear:
 					}
 				}
 				// EFI mode selected, with no 'boot###.efi' but Windows 7 x64's 'bootmgr.efi' (bit #0)
-				if (((target_type == TT_UEFI) || allow_dual_uefi_bios) && HAS_WIN7_EFI(img_report)) {
+				if (((target_type != TT_BIOS) || allow_dual_uefi_bios) && HAS_WIN7_EFI(img_report)) {
 					PrintInfo(0, MSG_232, lmprintf(MSG_307));
 					uprintf("Win7 EFI boot setup");
 					img_report.wininst_path[0][0] = drive_name[0];

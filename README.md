@@ -22,7 +22,7 @@ Features
 * Create bootable drives from bootable ISOs (Windows, Linux, etc.)
 * Create bootable drives from bootable disk images, including compressed ones
 * Create Windows 11 installation drives for PCs that don't have TPM or Secure Boot
-* Create Option for Secure-Core GPT/UEFI Windows installer media
+* Create Option for Secured-core GPT/UEFI Windows installer media
 * Create [Windows To Go](https://en.wikipedia.org/wiki/Windows_To_Go) drives
 * Create VHD/DD, VHDX and FFU images of an existing drive
 * Create persistent Linux partitions
