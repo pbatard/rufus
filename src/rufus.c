@@ -1539,16 +1539,6 @@ static DWORD WINAPI BootCheckThread(LPVOID param)
 	if (ComboBox_GetCurSel(hDeviceList) == CB_ERR)
 		goto out;
 
-	partition_type = PARTITION_STYLE_GPT;
-	target_type = TT_UEFI;
-	allow_dual_uefi_bios = FALSE;
-
-	if (zero_drive) {
-		Notification(MB_OK | MB_ICONERROR, "Destructive wipe",
-			"This Rufus build requires GPT/UEFI media and does not support destructive zero/write paths.");
-		goto out;
-	}
-
 	if ((zero_drive) || (boot_type == BT_NON_BOOTABLE)) {
 		// Nothing to check
 		ret = BOOTCHECK_PROCEED;
@@ -1558,11 +1548,6 @@ static DWORD WINAPI BootCheckThread(LPVOID param)
 	if (boot_type == BT_IMAGE) {
 		if_assert_fails(image_path != NULL)
 			goto out;
-		if (IS_DD_ONLY(img_report)) {
-			Notification(MB_OK | MB_ICONERROR, "Raw/DD images are not supported",
-				"Raw/DD writes cannot preserve the required GPT/UEFI two-partition layout.");
-			goto out;
-		}
 		if (IsSourceImageLocatedOnTargetDrive((DWORD)ComboBox_GetItemData(hDeviceList, ComboBox_GetCurSel(hDeviceList)))) {
 			// You cannot use an image that is located on the target drive
 			Notification(MB_OK | MB_ICONERROR, lmprintf(MSG_358), lmprintf(MSG_359));
@@ -1626,9 +1611,8 @@ static DWORD WINAPI BootCheckThread(LPVOID param)
 		}
 
 		if (write_as_image) {
-			Notification(MB_OK | MB_ICONERROR, "Raw/DD writes are not supported",
-				"Writing a disk image directly cannot preserve the required GPT/UEFI two-partition layout.");
-			goto out;
+				ret = BOOTCHECK_PROCEED;
+				goto out;
 		}
 
 		if (is_windows_to_go) {
@@ -3129,19 +3113,6 @@ static INT_PTR CALLBACK MainCallback(HWND hDlg, UINT message, WPARAM wParam, LPA
 		// All subsequent aborts below translate to a user cancellation
 		wParam = BOOTCHECK_CANCEL;
 		save_image = FALSE;
-
-		if (zero_drive) {
-			Notification(MB_OK | MB_ICONERROR, "Destructive wipe",
-				"This Rufus build requires GPT/UEFI media and does not support destructive zero/write paths.");
-			goto aborted_start;
-		}
-		if (write_as_image) {
-			Notification(MB_OK | MB_ICONERROR, "Raw/DD writes are not supported",
-				"Writing a disk image directly cannot preserve the required GPT/UEFI two-partition layout.");
-			goto aborted_start;
-		}
-		partition_type = PARTITION_STYLE_GPT;
-		target_type = TT_UEFI;
 
 		if ((partition_type == PARTITION_STYLE_MBR) && (SelectedDrive.DiskSize > 2 * TB)) {
 			if (Notification(MB_YESNO | MB_ICONWARNING, lmprintf(MSG_128, "MBR"),

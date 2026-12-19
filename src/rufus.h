@@ -441,7 +441,6 @@ typedef struct {
 	char efi_img_path[128];				// path to an efi.img file
 	uint64_t image_size;
 	uint64_t projected_size;
-	BOOLEAN secured_core;
 	uint64_t secured_core_fat_payload;
 	int64_t mismatch_size;
 	uint32_t wininst_version;

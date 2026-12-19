@@ -1508,19 +1508,7 @@ DWORD WINAPI FormatThread(void* param)
 
 	windows_to_go = (image_options & IMOP_WINTOGO) && (boot_type == BT_IMAGE) && HAS_WINTOGO(img_report) &&
 		(ComboBox_GetCurItemData(hImageOption) == IMOP_WIN_TO_GO);
-	if ((boot_type == BT_IMAGE) && !windows_to_go && HAS_WINDOWS(img_report) && HAS_WININST(img_report)) {
-		partition_type = PARTITION_STYLE_GPT;
-		target_type = TT_UEFI;
-		fs_type = FS_NTFS;
-		img_report.secured_core = TRUE;   /// BUGBUG
-	}
-	if (img_report.secured_core){
-		if (!HAS_BOOTMGR_EFI(img_report) || (img_report.secured_core_fat_payload == 0)) {
-			ErrorStatus = RUFUS_ERROR(APPERR(ERROR_ISO_SCAN));
-			uprintf("Unsupported Windows installer: missing EFI boot payload or boot configuration");
-			goto out;
-		}
-	}
+
 	large_drive = (SelectedDrive.DiskSize > (1 * TB));
 	if (large_drive)
 		uprintf("Notice: Large drive detected (may produce short writes)");
@@ -1529,18 +1517,16 @@ DWORD WINAPI FormatThread(void* param)
 	extra_partitions = 0;
 	if ((boot_type == BT_IMAGE) && !write_as_image && HAS_PERSISTENCE(img_report) && persistence_size)
 		extra_partitions |= XP_PERSISTENCE;
-	if (img_report.secured_core)
+	if (target_type == TT_SECURECORE)
 		extra_partitions |= XP_SECURED_CORE | XP_ESP;
 	// According to Microsoft, every GPT disk (we RUN Windows from) must have an MSR due to not having hidden sectors
 	// https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/windows-and-gpt-faq#disks-that-require-an-msr
-	if ((windows_to_go) && (target_type != TT_BIOS) && (partition_type == PARTITION_STYLE_GPT))
+	else if ((windows_to_go) && (target_type != TT_BIOS) && (partition_type == PARTITION_STYLE_GPT))
 		extra_partitions |= XP_ESP | XP_MSR;
 	// If we have a bootable image with UEFI bootloaders and the target file system is NTFS or exFAT
 	// or the UEFI:NTFS option is selected, we add the UEFI:NTFS partition...
-	else if (!img_report.secured_core &&
-		((((boot_type == BT_IMAGE) && IS_EFI_BOOTABLE(img_report)) &&
-		  ((fs_type == FS_NTFS) || (fs_type == FS_EXFAT))) ||
-		 (boot_type == BT_UEFI_NTFS))) {
+	else if ((((boot_type == BT_IMAGE) && IS_EFI_BOOTABLE(img_report)) && ((fs_type == FS_NTFS) || (fs_type == FS_EXFAT))) ||
+			 (boot_type == BT_UEFI_NTFS)) {
 		extra_partitions |= XP_UEFI_NTFS;
 		// ...but only if we're not dealing with a Windows image in installer mode with target
 		//  system set to BIOS and without dual BIOS+UEFI boot enabled.
@@ -2036,7 +2022,7 @@ try_clear:
 						ErrorStatus = RUFUS_ERROR(APPERR(ERROR_ISO_EXTRACT));
 					goto out;
 				}
-				if (img_report.secured_core) {
+				if (target_type == TT_SECURECORE) {
 					char source[MAX_PATH], destination[MAX_PATH];
 					esp_volume = AltMountVolume(DriveIndex,
 						SelectedDrive.Partition[partition_index[PI_ESP]].Offset, FALSE);
@@ -2121,7 +2107,7 @@ try_clear:
 					if (!ApplyWindowsCustomization(drive_name[0], unattend_xml_flags))
 						ErrorStatus = RUFUS_ERROR(APPERR(ERROR_CANT_PATCH));
 				}
-				if (img_report.secured_core) {
+				if (target_type == TT_SECURECORE) {
 					char source[MAX_PATH], destination[MAX_PATH];
 					static_sprintf(source, "%s\\sources\\boot.wim", drive_name);
 					static_sprintf(destination, "%ssources\\boot.wim", esp_name);
