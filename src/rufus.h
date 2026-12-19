@@ -71,6 +71,7 @@
 #define DRIVE_INDEX_MAX             0x000000C0
 #define MIN_DRIVE_SIZE              (8 * MB)	// Minimum size a drive must have, to be formattable
 #define MIN_EXTRA_PART_SIZE         (1 * MB)	// Minimum size of the extra partition, in bytes
+#define MIN_SECURED_CORE_FAT_SIZE   (1 * GB)
 #define MIN_EXT_SIZE                (256 * MB)	// Minimum size we allow for ext formatting
 #define MAX_DRIVES                  (DRIVE_INDEX_MAX - DRIVE_INDEX_MIN)
 #define MAX_TOOLTIPS                128
@@ -441,6 +442,7 @@ typedef struct {
 	uint64_t image_size;
 	uint64_t projected_size;
 	BOOLEAN secured_core;
+	uint64_t secured_core_fat_payload;
 	int64_t mismatch_size;
 	uint32_t wininst_version;
 	BOOLEAN is_iso;

@@ -1512,7 +1512,14 @@ DWORD WINAPI FormatThread(void* param)
 		partition_type = PARTITION_STYLE_GPT;
 		target_type = TT_UEFI;
 		fs_type = FS_NTFS;
-		img_report.secured_core = TRUE;
+		img_report.secured_core = TRUE;   /// BUGBUG
+	}
+	if (img_report.secured_core){
+		if (!HAS_BOOTMGR_EFI(img_report) || (img_report.secured_core_fat_payload == 0)) {
+			ErrorStatus = RUFUS_ERROR(APPERR(ERROR_ISO_SCAN));
+			uprintf("Unsupported Windows installer: missing EFI boot payload or boot configuration");
+			goto out;
+		}
 	}
 	large_drive = (SelectedDrive.DiskSize > (1 * TB));
 	if (large_drive)

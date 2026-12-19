@@ -397,6 +397,14 @@ static BOOL check_iso_props(const char* psz_dirname, int64_t file_length, const 
 		if (!HAS_EFI_IMG(img_report) && stricmp(psz_fullpath, "/[BOOT]/0-Boot-HardDisk.img") == 0)
 			static_strcpy(img_report.efi_img_path, psz_fullpath);
 
+		// Account for the complete FAT32 boot payload for Windows installers.
+		// Files of 4 GiB or larger cannot be represented by FAT32.
+		if ((safe_strnicmp(psz_fullpath, "/efi/", 5) == 0) ||
+			(safe_strnicmp(psz_fullpath, "/boot/", 6) == 0) ||
+			(safe_stricmp(psz_fullpath, "/sources/boot.wim") == 0)) {
+			img_report.secured_core_fat_payload += file_length;
+		}
+
 		// Check for the EFI boot entries. Note that because of Bazzite maintainers' disregard for end users
 		// (evidenced in https://github.com/ublue-os/bazzite/issues/4374) and Fedora's disregards for standards
 		// (evidenced in pushing for '/efi/fedora/' to store bootloaders, instead of sticking to '/efi/boot/')
