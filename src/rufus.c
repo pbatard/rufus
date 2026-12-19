@@ -1543,11 +1543,6 @@ static DWORD WINAPI BootCheckThread(LPVOID param)
 	target_type = TT_UEFI;
 	allow_dual_uefi_bios = FALSE;
 
-	if (SelectedDrive.DiskSize < MIN_WRITE_DRIVE_SIZE) {
-		Notification(MB_OK | MB_ICONERROR, lmprintf(MSG_088),
-			"The selected drive must be at least 16,000,000,000 bytes.");
-		goto out;
-	}
 	if (zero_drive) {
 		Notification(MB_OK | MB_ICONERROR, "Destructive wipe",
 			"This Rufus build requires GPT/UEFI media and does not support destructive zero/write paths.");
@@ -3135,11 +3130,6 @@ static INT_PTR CALLBACK MainCallback(HWND hDlg, UINT message, WPARAM wParam, LPA
 		wParam = BOOTCHECK_CANCEL;
 		save_image = FALSE;
 
-		if (!save_image && (SelectedDrive.DiskSize < MIN_WRITE_DRIVE_SIZE)) {
-			Notification(MB_OK | MB_ICONERROR, lmprintf(MSG_088),
-				"The selected drive must be at least 16,000,000,000 bytes.");
-			goto aborted_start;
-		}
 		if (zero_drive) {
 			Notification(MB_OK | MB_ICONERROR, "Destructive wipe",
 				"This Rufus build requires GPT/UEFI media and does not support destructive zero/write paths.");

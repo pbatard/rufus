@@ -2335,13 +2335,6 @@ BOOL CreatePartition(HANDLE hDrive, int partition_style, int file_system, BOOL m
 	LONGLONG esp_size = 260 * MB, main_size;
 	LONGLONG ClusterSize = (LONGLONG)ComboBox_GetCurItemData(hClusterSize);
 
-	if (extra_partitions & XP_WINDOWS_INSTALLER) {
-		esp_size = CEILING_ALIGN(
-			max(MIN_WINDOWS_INSTALLER_FAT_SIZE,
-				img_report.windows_installer_fat_payload + (img_report.windows_installer_fat_payload / 10) + (64 * MB)),
-			SelectedDrive.SectorSize);
-	}
-
 	PrintInfoDebug(0, MSG_238, PartitionTypeName[partition_style]);
 
 	if (ClusterSize == 0)

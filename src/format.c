@@ -1514,24 +1514,6 @@ DWORD WINAPI FormatThread(void* param)
 		fs_type = FS_NTFS;
 		img_report.windows_installer = TRUE;
 	}
-	if (img_report.windows_installer) {
-		if (SelectedDrive.DiskSize < MIN_WRITE_DRIVE_SIZE) {
-			ErrorStatus = RUFUS_ERROR(ERROR_INSUFFICIENT_SPACE);
-			uprintf("Selected drive is below the required 16,000,000,000-byte minimum");
-			goto out;
-		}
-		if (!HAS_BOOTMGR_EFI(img_report) || !img_report.windows_installer_boot_wim_found ||
-			(img_report.windows_installer_fat_payload == 0)) {
-			ErrorStatus = RUFUS_ERROR(APPERR(ERROR_ISO_SCAN));
-			uprintf("Unsupported Windows installer: missing EFI boot payload or boot configuration");
-			goto out;
-		}
-		if (img_report.windows_installer_fat_too_large) {
-			ErrorStatus = RUFUS_ERROR(ERROR_INSUFFICIENT_SPACE);
-			uprintf("Unsupported Windows installer: a required FAT32 file is 4 GiB or larger");
-			goto out;
-		}
-	}
 	large_drive = (SelectedDrive.DiskSize > (1 * TB));
 	if (large_drive)
 		uprintf("Notice: Large drive detected (may produce short writes)");
