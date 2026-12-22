@@ -69,7 +69,7 @@ enum bootcheck_return {
 static const char* cmdline_hogger = ".\\rufus.com";
 static const char* vs_reg = "Software\\Microsoft\\VisualStudio";
 static const char* arch_name[ARCH_MAX] = {
-	"unknown", "x86_32", "x86_64", "ARM", "ARM64", "IA64", "RISC-V 64", "LoongArch 64", "EBC" };
+	"unknown", "x86_32", "x86_64", "ARM", "ARM64", "IA64", "RISC-V 64", "LoongArch 64", "EBC", "SW64" };
 static BOOL existing_key = FALSE;	// For LGP set/restore
 static BOOL size_check = TRUE;
 static BOOL log_displayed = FALSE;
@@ -1318,6 +1318,7 @@ DWORD WINAPI ImageScanThread(LPVOID param)
 		"^RHEL-[8-9].*",			// Red Hat 8.x and 9.x
 		"^Rocky-[8-9].*",			// Rocky Linux 8.x and 9.x
 		"^MIRACLE-LINUX-[8-9].*",	// MIRACLE LINUX 8.x and 9.x
+		"^Kylin-Server-[Vv]?1[01].*",	// Kylin Server V10 and V11
 	};
 	// As expected, SUSE maintainers DO NOT care about making the lives of SUSE users easier
 	// by applying simple changes. On the other hand, boy are they caring about making their
