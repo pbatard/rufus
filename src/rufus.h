@@ -421,6 +421,7 @@ enum ArchType {
 	ARCH_RISCV_64,
 	ARCH_LOONGARCH_64,
 	ARCH_EBC,
+	ARCH_SW64,
 	ARCH_MAX
 };
 
