@@ -46,7 +46,7 @@ class Interface:NSObject,NSApplicationDelegate,NSTextFieldDelegate,NSWindowDeleg
     var includeSHA512=true
     var updateTimer:Timer?,checkingUpdate=false,pending:(Update,URL)?
     var showDrive=false,showFormat=false,hard=false,busy=false,scanning=false
-    var log="Rufus macOS port 1.4.1 · Based on Rufus 067e3d3\n",status="",message="",fraction:Double?,started=Date(),elapsed=""
+    var log="Rufus macOS port 1.4.2 · Based on Rufus 067e3d3\n",status="",message="",fraction:Double?,started=Date(),elapsed=""
     var bar=NSTextField(),footer=NSTextField(),clock=NSTextField(),fill=NSView(),timer:Timer?,cancelButton:Action?
     var languages=[String](),language=UserDefaults.standard.string(forKey:"lang") ?? "English (English)",words=[String:[String:String]]()
     var y:CGFloat=0
@@ -277,7 +277,7 @@ class Interface:NSObject,NSApplicationDelegate,NSTextFieldDelegate,NSWindowDeleg
     }
     @objc func about() {
         let alert = NSAlert()
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4.1"
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4.2"
         alert.messageText = "Rufus for Mac \(version) · Unofficial"
         alert.informativeText = """
         Mac port by Chinmay S (@chinmay6537).
@@ -364,7 +364,7 @@ class Interface:NSObject,NSApplicationDelegate,NSTextFieldDelegate,NSWindowDeleg
                     DispatchQueue.main.async {
                         if self.message != s && !s.hasPrefix("Downloading ·") {self.log+=s+"\n"}
                         self.message=s;self.status=s+(p.map{String(format:": %.1f%%",$0*100)} ?? "");self.fraction=p;self.update()
-                        self.cancelButton?.isEnabled = !stopFlag.isCancelled && (s.hasPrefix("Downloading") || s.hasPrefix("Windows PE ·") || s.contains("Computing") || s.contains("Copying") || s.contains("Decompressing") || s.contains("Inspecting"))
+                        self.cancelButton?.isEnabled = !stopFlag.isCancelled && (s.hasPrefix("Downloading") || s.hasPrefix("Writing image") || s.hasPrefix("Verifying image") || s.hasPrefix("Windows PE ·") || s.contains("Computing") || s.contains("Copying") || s.contains("Decompressing") || s.contains("Inspecting"))
                     }
                 }
                 DispatchQueue.main.async {

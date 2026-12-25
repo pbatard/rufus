@@ -181,6 +181,38 @@ struct Files {
     }
 }
 
+func isoLabel(_ iso:URL)->String? {
+    guard let d=try? readAt(iso,32768,72),d[0]==1,d[1..<6].elementsEqual("CD001".utf8) else {return nil}
+    let s=String(decoding:d[40..<72],as:UTF8.self).trimmingCharacters(in:CharacterSet(charactersIn:" \0"))
+    return s.isEmpty ? nil:s
+}
+// Many live systems find their boot media by the ISO's volume label. Point their menus at the USB label.
+// Same menu keywords as fix_config in Rufus src/iso.c.
+func relabel(_ files:inout Files,_ old:String?,_ new:String,_ tmp:URL)throws {
+    guard let old,old != new else {return}
+    func escaped(_ s:String)->String {s.replacingOccurrences(of:" ",with:"\\x20")}
+    let words:Set<String>=["options","append","linux","linuxefi","$linux","search","for"]
+    let forms=Set([old,escaped(old)]).map{NSRegularExpression.escapedPattern(for:$0)}.joined(separator:"|")
+    let match=try NSRegularExpression(pattern:"(?<![A-Za-z0-9_.-])(?:"+forms+")(?![A-Za-z0-9_.-])")
+    var changed=Set<String>()
+    for key in files.keys where [".cfg",".conf"].contains(where:{key.lowercased().hasSuffix($0)}) {
+        let u=files.paths[key]!
+        guard (try u.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0)<4*1024*1024,let s=try? String(contentsOf:u,encoding:.utf8) else {continue}
+        let result=s.components(separatedBy:"\n").map{line->String in
+            guard let word=line.split(whereSeparator:{$0==" " || $0=="\t"}).first?.lowercased(),words.contains(word) else {return line}
+            let value=NSRegularExpression.escapedTemplate(for:word=="search" ? new:escaped(new))
+            return match.stringByReplacingMatches(in:line,range:NSRange(line.startIndex...,in:line),withTemplate:value)
+        }.joined(separator:"\n")
+        if result != s {try files.put(key,Data(result.utf8),tmp);changed.insert(key.lowercased())}
+    }
+    guard !changed.isEmpty else {return}
+    for key in files.keys where key.lowercased()=="md5sum.txt" {
+        guard let text=try? String(contentsOf:files.paths[key]!,encoding:.utf8) else {continue}
+        let kept=text.components(separatedBy:"\n").filter{line in !changed.contains{line.lowercased().hasSuffix("/"+$0)}}
+        try files.put(key,Data(kept.joined(separator:"\n").utf8),tmp)
+    }
+}
+
 func linuxFiles(_ root:URL,_ tmp:URL,_ persistent:Bool,_ bios:Bool=false)throws->(Files,String) {
     var files=Files(),seen=Set<String>(),patched=false
     func visit(_ dir:URL,_ prefix:String)throws {
@@ -223,7 +255,7 @@ func linuxFiles(_ root:URL,_ tmp:URL,_ persistent:Bool,_ bios:Bool=false)throws-
     }
     return (files,casper ? "writable":"persistence")
 }
-func makeDisk(_ capacity:Int64,_ root:URL?,_ o:Options,_ tmp:URL,_ report:Report)throws->URL {
+func makeDisk(_ capacity:Int64,_ root:URL?,_ o:Options,_ tmp:URL,_ report:Report,_ isoLabel:String?=nil)throws->URL {
     guard capacity>=128*MiB,capacity%512==0,capacity<2199023255552 else {throw Failure("This format needs a 128 MiB to 2 TiB disk with 512-byte sectors.")}
     let win=o.mode == .iso && o.windows,linux=o.mode == .iso && o.linux
     let nt=o.fs=="NTFS",bootNT=nt && (win || linux)
@@ -250,6 +282,7 @@ func makeDisk(_ capacity:Int64,_ root:URL?,_ o:Options,_ tmp:URL,_ report:Report
         for (path,url) in try windowsChanges(o,installer,tmp) {files.paths[path.lowercased()]=url}
     } else if let root,linux {
         (files,label)=try linuxFiles(root,tmp,o.persist,o.bios)
+        try relabel(&files,isoLabel,o.label,tmp)
         if o.bios {loader=try LinuxBIOS.plan(&files,nt)}
     }
     if o.icon && !o.fs.hasPrefix("ext") && o.fs != "UDF" {

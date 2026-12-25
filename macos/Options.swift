@@ -205,14 +205,13 @@ func execute(_ d:Drive,_ image:URL?,_ o:Options,_ report:Report)throws {
         try stopCheck();try isolatedLocation(built,d);try capacityTest()
         try d.check()
         guard try fileLength(built)==d.bytes else {throw Failure("Deployment image changed size.")}
-        report("Writing and verifying "+task.rawValue+"…",nil)
-        try authorize(rawScript(d,built,d.bytes))
+        try writeVerified(d,built,d.bytes,report)
     } else if o.staged {
         guard d.block==512 else {throw Failure("This layout needs a USB drive with 512-byte sectors.")}
         let disk:URL
         if o.mode == .iso,let image {
             report("Inspecting ISO…",nil)
-            disk=try mountInstaller(image,temp,o.linux){try makeDisk(d.bytes,$0,o,temp,report)}
+            disk=try mountInstaller(image,temp,o.linux){try makeDisk(d.bytes,$0,o,temp,report,isoLabel(image))}
         } else {disk=try makeDisk(d.bytes,nil,o,temp,report)}
         try stopCheck();try writeImage(disk)
     } else if o.rawMode,let image {

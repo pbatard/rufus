@@ -73,7 +73,7 @@ func imageSize(_ url:URL) throws -> Int64 {
     return Int64(n)
 }
 func quoted(_ s:String) -> String { "'" + s.replacingOccurrences(of:"'",with:"'\\''") + "'" }
-func rawScript(_ drive:Drive,_ url:URL,_ n:Int64,operation:String?=nil) -> String {
+func rawScript(_ drive:Drive,_ url:URL,_ n:Int64,operation:String) -> String {
     // Only fixed system tools run with elevated privileges. Recheck after authentication.
     let script = """
     set -eu
@@ -94,20 +94,82 @@ func rawScript(_ drive:Drive,_ url:URL,_ n:Int64,operation:String?=nil) -> Strin
     /usr/sbin/diskutil unmountDisk "$d"
     check
     """
-    let writer = """
-    [ -f "$src" ] && [ "$(/usr/bin/stat -f %z "$src")" = \(n) ] || exit 1
+    return "/bin/bash -c " + quoted(script + "\n" + operation)
+}
+// Progress leaves the privileged script through a process running as the signed-in user,
+// so nothing is ever created or opened for writing as root. Cancelling is an existence check.
+func writer(_ n:Int64,_ progress:URL,_ cancel:URL) -> String {
+    """
+    exec 4> >(/usr/bin/sudo -u '#\(getuid())' /bin/bash -c '/bin/cat > "$1"' save \(quoted(progress.path)))
+    watch() {
+        while kill -0 "$1" 2>/dev/null; do
+            if [ -e \(quoted(cancel.path)) ]; then
+                kill "$1" 2>/dev/null || true
+                wait "$1" 2>/dev/null || true
+                echo 'Cancelled.' >&2
+                exit 1
+            fi
+            /bin/sleep 0.3
+        done
+        wait "$1"
+    }
+    [ -f "$src" ] && [ "$(/usr/bin/stat -f %z "$src")" = \(n) ] || { echo 'The image changed. Stopped.' >&2; exit 1; }
     exec 3<>"/dev/r$d"
     check
-    /bin/dd if="$src" bs=4m >&3
+    echo '@write' >&4
+    /bin/dd if="$src" bs=4m status=progress >&3 2>&4 &
+    watch $! || { echo 'Writing the image failed.' >&2; exit 1; }
     exec 3>&-
     /bin/sync
     check
-    /usr/bin/cmp -n \(n) "$src" "/dev/$d" || { echo 'Read-back verification failed.' >&2; exit 1; }
+    echo '@verify' >&4
+    /bin/dd if="$src" bs=4m status=progress 2>&4 | /usr/bin/cmp -n \(n) - "/dev/$d" &
+    watch $! || { echo 'Read-back verification failed.' >&2; exit 1; }
     """
-    return "/bin/bash -c " + quoted(script + "\n" + (operation ?? writer))
+}
+// dd separates updates with carriage returns. Returns the current stage, bytes done, and any other message.
+func parseProgress(_ data:Data) -> (verifying:Bool,bytes:Int64,note:String)? {
+    let lines=String(decoding:data,as:UTF8.self).split(whereSeparator:{$0.isNewline}).map{$0.trimmingCharacters(in:.whitespaces)}
+    guard let start=lines.lastIndex(where:{$0.hasPrefix("@")}) else {return nil}
+    var bytes:Int64=0,note=""
+    for line in lines[(start+1)...] {
+        if line.contains(" bytes"),line.contains("transferred"),let n=Int64(line.prefix{$0.isNumber}) {bytes=n}
+        else if line.hasPrefix("dd:") {note=line}
+    }
+    return (lines[start]=="@verify",bytes,note)
+}
+func writeVerified(_ drive:Drive,_ url:URL,_ n:Int64,_ report:Report,_ start:(String)throws->Process={try elevated($0)}) throws {
+    let dir=fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(at:dir,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+    defer {try? fm.removeItem(at:dir)}
+    let progress=dir.appendingPathComponent("progress"),cancel=dir.appendingPathComponent("cancel"),errors=dir.appendingPathComponent("errors")
+    report("Authorizing…",nil)
+    let p=try start(rawScript(drive,url,n,operation:writer(n,progress,cancel)))
+    fm.createFile(atPath:errors.path,contents:nil)
+    let log=try FileHandle(forWritingTo:errors)
+    defer {try? log.close()}
+    p.standardOutput=log;p.standardError=log;p.standardInput=FileHandle.nullDevice
+    try p.run()
+    var note=""
+    while p.isRunning {
+        Thread.sleep(forTimeInterval:0.4)
+        if stopFlag.isCancelled {
+            if !fm.fileExists(atPath:cancel.path) {fm.createFile(atPath:cancel.path,contents:nil)}
+        } else if let now=(try? Data(contentsOf:progress)).flatMap(parseProgress) {
+            note=now.note
+            report((now.verifying ? "Verifying image":"Writing image")+" · "+sizeText(n),min(1,Double(now.bytes)/Double(n)))
+        }
+    }
+    p.waitUntilExit()
+    // A cancel that arrives after verification finished leaves a complete drive.
+    if p.terminationStatus==0 {return}
+    try stopCheck()
+    if let last=(try? Data(contentsOf:progress)).flatMap(parseProgress),!last.note.isEmpty {note=last.note}
+    let message=String(decoding:((try? Data(contentsOf:errors)) ?? Data()).suffix(700),as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines)
+    throw Failure([message.isEmpty ? "Writing stopped (\(p.terminationStatus)).":message,note].filter{!$0.isEmpty}.joined(separator:"\n"))
 }
 func checkRaw(_ drive:Drive,_ url:URL) throws {
-    let n = try imageSize(url)
+    let n = try inputSize(url)
     guard n <= drive.bytes,n % drive.block == 0,n >= 512 else {throw Failure("Image must fit the USB drive and contain complete disk sectors.")}
     let f = try FileHandle(forReadingFrom:url)
     defer {try? f.close()}
@@ -117,13 +179,17 @@ func checkRaw(_ drive:Drive,_ url:URL) throws {
 }
 func raw(_ drive:Drive,_ url:URL,_ report:Report) throws {
     try checkRaw(drive,url)
-    let n=try imageSize(url)
-    report("Authorizing, writing and verifying \(sizeText(n))…",nil)
-    try authorize(rawScript(drive,url,n))
+    try writeVerified(drive,url,inputSize(url),report)
 }
+func elevated(_ command:String) throws -> Process {
+    let p=Process()
+    p.executableURL=URL(fileURLWithPath:"/usr/bin/osascript")
+    p.arguments=["-e",elevation,command]
+    return p
+}
+let elevation = "on run argv\nwith timeout of 86400 seconds\ndo shell script (item 1 of argv) with administrator privileges\nend timeout\nend run"
 func authorize(_ command:String) throws {
-    let apple = "on run argv\nwith timeout of 86400 seconds\ndo shell script (item 1 of argv) with administrator privileges\nend timeout\nend run"
-    try run("/usr/bin/osascript",["-e",apple,command])
+    try run("/usr/bin/osascript",["-e",elevation,command])
 }
 
 let wim = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("wimlib-imagex").path

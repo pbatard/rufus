@@ -14,7 +14,7 @@ import Foundation
             }
             bad["BusProtocol"]="PCI"
             precondition((try? Drive(drive.id,bad,drive.session)) == nil)
-            let script=rawScript(drive,iso,512)
+            let script=rawScript(drive,iso,512,operation:writer(512,base.appendingPathComponent("p"),base.appendingPathComponent("c")))
             try run("/bin/bash",["-n","-c",script])
             let readOnly=String(script.components(separatedBy:"/usr/sbin/diskutil unmountDisk")[0])+"exit 0'"
             try run("/bin/bash",["-c",readOnly])

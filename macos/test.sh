@@ -10,7 +10,7 @@ echo test > sample/sources/boot.wim
 for i in 1 2 3; do head -c 800000 /dev/urandom > payload/file$i; done
 ./wimlib-imagex capture payload sample/sources/install.wim --compress=none
 hdiutil makehybrid -iso -joliet -o sample.iso sample
-for t in Tests RawTest Check MediaTest MoreTests; do
+for t in Tests RawTest LabelTest Check MediaTest MoreTests; do
 swiftc -module-cache-path "$PWD/modules" Engine.swift Options.swift Media.swift Deployment.swift "$t.swift" -o "$t"
 "./$t"
 done
