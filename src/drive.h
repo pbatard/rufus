@@ -412,4 +412,4 @@ int64_t GetEspOffset(HANDLE hPhysical);
 BOOL ToggleEsp(DWORD DriveIndex, uint64_t PartitionOffset);
 const char* GetFsName(HANDLE hPhysical, LARGE_INTEGER StartingOffset);
 BOOL IsMsDevDrive(DWORD DriveIndex);
-BOOL IsFilteredDrive(DWORD DriveIndex);
+BOOL IsFilteredDrive(DWORD DriveIndex, BOOL is_ms_vhd);

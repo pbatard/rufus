@@ -412,14 +412,13 @@ int CycleDevice(int index)
 	return ret;
 }
 
-static __inline BOOL IsVHD(const char* buffer)
+static __inline BOOL IsOtherVHD(const char* buffer)
 {
 	int i;
 	// List of the Hardware IDs of the VHD devices we know
 	const char* vhd_name[] = {
 		"Arsenal_________Virtual_",
 		"KernSafeVirtual_________",
-		"Msft____Virtual_Disk____",
 		"BHYVE__________SATA_DISK",
 		"VMware__VMware_Virtual_S"	// Enabled through a cheat mode, as this lists primary disks on VMWare instances
 	};
@@ -617,7 +616,7 @@ BOOL GetDevices(DWORD devnum)
 	char setting_name[32];
 	char uefi_togo_check[] = "?:\\EFI\\Rufus\\ntfs_x64.efi";
 	char scsi_card_name_copy[16];
-	BOOL r = FALSE, found = FALSE, post_backslash;
+	BOOL r = FALSE, found = FALSE, post_backslash, is_ms_vhd;
 	HDEVINFO dev_info = NULL;
 	SP_DEVINFO_DATA dev_info_data;
 	SP_DEVICE_INTERFACE_DATA devint_data;
@@ -807,7 +806,8 @@ BOOL GetDevices(DWORD devnum)
 		// We should always be able to get a Hardware ID for disk devices, so report an error in debug if we don't
 		if (!r && usb_debug)
 			uprintf("  Error: %s", WindowsErrorString());
-		props.is_VHD = IsVHD(buffer);
+		is_ms_vhd = safe_strstr(buffer, "Msft____Virtual_Disk____") != NULL;
+		props.is_VHD = is_ms_vhd || IsOtherVHD(buffer);
 		if (!props.is_VHD)
 		// Additional detection for SCSI card readers
 		if ((!props.is_CARD) && (safe_strnicmp(buffer, scsi_disk_prefix, sizeof(scsi_disk_prefix)-1) == 0)) {
@@ -1093,7 +1093,7 @@ BOOL GetDevices(DWORD devnum)
 					uprintf("Device eliminated because it was detected as a Microsoft Dev Drive");
 					safe_free(devint_detail_data);
 					break;
-				} else if (IsFilteredDrive(drive_index)) {
+				} else if (IsFilteredDrive(drive_index, is_ms_vhd)) {
 					safe_free(devint_detail_data);
 					break;
 				}
