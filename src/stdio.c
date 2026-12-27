@@ -354,6 +354,8 @@ const char *WindowsErrorString(void)
 	HANDLE hModule = NULL;
 
 	error_code = GetLastError();
+	if (error_code == ERROR_SUCCESS && HRESULT_CODE(ErrorStatus) == ERROR_CANCELLED)
+		error_code = ERROR_CANCELLED;
 	_error_code = error_code;
 	// Set thread locale to en-US when in this function.
 	// This is because kernel32!FormatMessage is documented to try the following order when dwLanguageId==0:

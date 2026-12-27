@@ -82,6 +82,12 @@ typedef struct {
 	BOOLEAN is_old_c32[NB_OLD_C32];
 } EXTRACT_PROPS;
 
+typedef struct {
+	udf_dirent_t* p_udf_dirent;
+	iso9660_t* p_iso;
+	lsn_t lsn;
+} ISO_REF;
+
 RUFUS_IMG_REPORT img_report;
 FILE* fd_md5sum = NULL;
 int64_t iso_blocking_status = -1;
@@ -124,7 +130,6 @@ static const char* kolibri_name = "kolibri.img";
 static const char* autorun_name = "autorun.inf";
 static const char* manjaro_marker = ".miso";
 static const char* pop_os_name = "pop-os";
-static const char* allow_overwrite_path[] = { "/[boot]/0-boot-noemul.img" };
 static const char* stupid_antivirus = "  NOTE: This is usually caused by a poorly designed security solution. "
 	"See https://bit.ly/40qDtyF.\r\n  This file will be skipped for now, but you should really "
 	"look into using a *SMARTER* antivirus solution.";
@@ -647,6 +652,64 @@ static void __inline set_directory_timestamp(char* path, LPFILETIME creation, LP
 	safe_closehandle(dir_handle);
 }
 
+// Helper function that reads a set of count blocks into buffer buf from either an ISO-9660 or UDF ref
+static ssize_t __inline iso_read_block(ISO_REF* ref, void* buf, size_t count) {
+	if (ref->p_udf_dirent != NULL)
+		return udf_read_block(ref->p_udf_dirent, buf, count);
+	ssize_t r = iso9660_iso_seek_read(ref->p_iso, buf, ref->lsn, (long)count);
+	if (r > 0) {
+		assert(r % ISO_BLOCKSIZE == 0);
+		ref->lsn += (lsn_t)(r / ISO_BLOCKSIZE);
+	}
+	return r;
+}
+
+// Helper function to compare an existing file against an ISO-9660 or UDF ref.
+// Returns TRUE if the existing file and ISO data are an exact match, byte for byte, FALSE otherwise.
+static BOOLEAN is_duplicate(char* path, ISO_REF* ref, int64_t file_length)
+{
+	HANDLE h = INVALID_HANDLE_VALUE;
+	BOOLEAN r = FALSE;
+	DWORD buf_size, buf_read;
+	LARGE_INTEGER li;
+	size_t nb;
+	int64_t read;
+	uint8_t* buf = malloc(ISO_BUFFER_SIZE * 2);
+
+	if (buf == NULL)
+		return FALSE;
+
+	// Break if file to compare doesn't exist or doesn't have the same size
+	h = CreateFileU(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (h == INVALID_HANDLE_VALUE)
+		goto out;
+	if (!GetFileSizeEx(h, &li) || li.QuadPart != file_length)
+		goto out;
+
+	while (file_length > 0) {
+		nb = (size_t)MIN(ISO_BUFFER_SIZE / ISO_BLOCKSIZE, (file_length + ISO_BLOCKSIZE - 1) / ISO_BLOCKSIZE);
+		read = iso_read_block(ref, buf, nb);
+		if (read != nb * ISO_BLOCKSIZE)
+			goto out;
+		buf_size = (DWORD)MIN(file_length, read);
+		if (!ReadFile(h, &buf[ISO_BUFFER_SIZE], buf_size, &buf_read, NULL) || (buf_read != buf_size) ||
+			memcmp(buf, &buf[ISO_BUFFER_SIZE], buf_size) != 0)
+			goto out;
+		file_length -= read;
+		nb_blocks += nb;
+	}
+	r = TRUE;
+
+out:
+	safe_closehandle(h);
+	free(buf);
+	uprintf("%s: Multiple %sidentical '%s' are present on this ISO", r ? "Warning" : "Error",
+		r ? "" : "non-", &path[2]);
+	if (!r)
+		SetLastError(ERROR_FILE_EXISTS);
+	return r;
+}
+
 // Returns 0 on success, nonzero on error
 static int udf_extract_files(udf_t *p_udf, udf_dirent_t *p_udf_dirent, const char *psz_path)
 {
@@ -729,15 +792,9 @@ static int udf_extract_files(udf_t *p_udf, udf_dirent_t *p_udf_dirent, const cha
 				FILE_SHARE_READ, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, file_length);
 			if (file_handle == INVALID_HANDLE_VALUE) {
 				err = GetLastError();
-				// Special cases where we allow overwrite
-				for (j = 0; err == ERROR_FILE_EXISTS && j < ARRAYSIZE(allow_overwrite_path); j++) {
-					if (safe_stricmp(&psz_fullpath[2], allow_overwrite_path[j]) == 0) {
-						file_handle = CreatePreallocatedFile(psz_sanpath, GENERIC_READ | GENERIC_WRITE,
-							FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, file_length);
-						break;
-					}
-				}
-				if (file_handle == INVALID_HANDLE_VALUE) {
+				ISO_REF ref = { p_udf_dirent, NULL , 0 };
+				// Silently ignore exact duplicates with different casing
+				if (err != ERROR_FILE_EXISTS || !is_duplicate(psz_sanpath, &ref, file_length)) {
 					uprintf("  Unable to create file: %s", WindowsErrorString());
 					if (((err == ERROR_ACCESS_DENIED) || (err == ERROR_INVALID_HANDLE)) &&
 						(safe_strcmp(&psz_sanpath[3], autorun_name) == 0))
@@ -1024,15 +1081,9 @@ static int iso_extract_files(iso9660_t* p_iso, const char *psz_path)
 				}
 				if (file_handle == INVALID_HANDLE_VALUE) {
 					err = GetLastError();
-					// Special cases where we allow overwrite
-					for (j = 0; err == ERROR_FILE_EXISTS && j < ARRAYSIZE(allow_overwrite_path); j++) {
-						if (safe_stricmp(&psz_fullpath[2], allow_overwrite_path[j]) == 0) {
-							file_handle = CreatePreallocatedFile(psz_sanpath, GENERIC_READ | GENERIC_WRITE,
-								FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, file_length);
-							break;
-						}
-					}
-					if (file_handle == INVALID_HANDLE_VALUE) {
+					ISO_REF ref = { NULL, p_iso , p_statbuf->lsn };
+					// Silently ignore exact duplicates with different casing
+					if (err != ERROR_FILE_EXISTS || !is_duplicate(psz_sanpath, &ref, file_length)) {
 						uprintf("  Unable to create file: %s", WindowsErrorString());
 						if (((err == ERROR_ACCESS_DENIED) || (err == ERROR_INVALID_HANDLE)) &&
 							(safe_strcmp(&psz_sanpath[3], autorun_name) == 0))
