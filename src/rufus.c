@@ -685,9 +685,6 @@ static void SetFSFromISO(void)
 	}
 	if (selected_fs == FS_UNKNOWN)
 		selected_fs = preferred_fs;
-
-	SendMessage(hMainDialog, WM_COMMAND, (CBN_SELCHANGE_INTERNAL << 16) | IDC_FILE_SYSTEM,
-		ComboBox_GetCurSel(hFileSystem));
 }
 
 static void SetProposedLabel(int ComboIndex)
@@ -1481,11 +1478,11 @@ DWORD WINAPI ImageScanThread(LPVOID param)
 			SetFSFromISO();
 			user_changed_label = FALSE;
 			SetProposedLabel(ComboBox_GetCurSel(hDeviceList));
-		} else {
-			SendMessage(hMainDialog, WM_COMMAND, (CBN_SELCHANGE_INTERNAL << 16) | IDC_FILE_SYSTEM,
-				ComboBox_GetCurSel(hFileSystem));
 		}
 		EnableControls(TRUE, FALSE);
+		// Update checkboxes and dropdowns
+		SendMessage(hMainDialog, WM_COMMAND, (CBN_SELCHANGE_INTERNAL << 16) | IDC_FILE_SYSTEM,
+			ComboBox_GetCurSel(hFileSystem));
 		// Lose the focus on the select ISO (but place it on Close)
 		SendMessage(hMainDialog, WM_NEXTDLGCTL, (WPARAM)FALSE, 0);
 		// Lose the focus from Close and set it back to Start
